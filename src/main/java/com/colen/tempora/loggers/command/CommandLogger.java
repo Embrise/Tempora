@@ -10,7 +10,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.colen.tempora.TemporaEvents;
-import com.colen.tempora.commands.TemporaCommand;
 import com.colen.tempora.enums.LoggerEventType;
 import com.colen.tempora.loggers.generic.GenericPositionalLogger;
 import com.colen.tempora.utils.TextFilter;
@@ -41,11 +40,7 @@ public class CommandLogger extends GenericPositionalLogger<CommandEventInfo> {
     public @Nullable String textFilterCondition(TextFilter filter) {
         String matches = filter.textCondition("'/' || commandName || ' ' || arguments");
         if (matches == null) return null;
-        return matches + " AND (commandName <> '"
-            + TemporaCommand.NAME
-            + "' OR "
-            + filter.notSearchedIn("arguments")
-            + ")";
+        return matches + " AND (commandName <> '" + "tempora" + "' OR " + filter.notSearchedIn("arguments") + ")";
     }
 
     @Override

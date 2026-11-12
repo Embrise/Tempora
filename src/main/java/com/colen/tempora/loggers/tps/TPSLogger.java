@@ -1,9 +1,6 @@
 package com.colen.tempora.loggers.tps;
 
-import java.util.List;
-
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.IChatComponent;
 import net.minecraftforge.common.config.Configuration;
 
 import org.jetbrains.annotations.NotNull;
@@ -18,6 +15,11 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 // Logs TPS every fixed interval of real time. Each event covers every tick since the last one, mean and slowest tick
 // time and the TPS from that mean, same as /forge tps
 public class TPSLogger extends GenericGlobalLogger<TPSEventInfo> {
+
+    @Override
+    protected boolean defaultForEnabled() {
+        return false;
+    }
 
     private static final double NANOS_PER_MILLI = 1_000_000;
 
@@ -48,12 +50,6 @@ public class TPSLogger extends GenericGlobalLogger<TPSEventInfo> {
     @Override
     public @NotNull LoggerEventType getLoggerEventType() {
         return LoggerEventType.MinecraftEvent;
-    }
-
-    @Override
-    protected void addSettingsInfo(List<IChatComponent> lines) {
-        super.addSettingsInfo(lines);
-        lines.add(settingLine("tempora.logger.setting.interval", duration(loggingIntervalSeconds)));
     }
 
     @Override

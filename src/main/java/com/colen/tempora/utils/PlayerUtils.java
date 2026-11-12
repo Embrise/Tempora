@@ -7,14 +7,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.event.HoverEvent;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.management.ServerConfigurationManager;
-import net.minecraft.util.ChatComponentText;
-import net.minecraft.util.ChatComponentTranslation;
-import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.IChatComponent;
 import net.minecraftforge.common.UsernameCache;
 
 import org.jetbrains.annotations.Nullable;
@@ -32,55 +24,6 @@ public class PlayerUtils {
         if (userName == null) return UNKNOWN_PLAYER_NAME;
 
         return userName;
-    }
-
-    // Chat component with the player's name and their UUID on hover. Invalid UUIDs return a matching translation key
-    public static IChatComponent playerNameFromUUID(String uuid) {
-        if (uuid == null) {
-            return new ChatComponentTranslation(ERROR);
-        } else if (uuid.equals(UNKNOWN_PLAYER_NAME) || uuid.equals(UNKNOWN_CAUSE)) {
-            return new ChatComponentTranslation(uuid);
-        } else if (!isUUID(uuid)) {
-            // Something else caused the event, e.g. "[EntityZombie]", no UUID to show
-            return new ChatComponentText(uuid);
-        }
-
-        String playerName = UUIDToName(uuid);
-
-        // A UUID this server's never seen join still shows as unknown, with the UUID on hover
-        IChatComponent nameComponent = UNKNOWN_PLAYER_NAME.equals(playerName)
-            ? new ChatComponentTranslation(UNKNOWN_PLAYER_NAME)
-            : new ChatComponentText(playerName);
-
-        IChatComponent hoverComponent = new ChatComponentTranslation("tempora.uuid.display", uuid);
-        hoverComponent.getChatStyle()
-            .setColor(EnumChatFormatting.GRAY);
-
-        nameComponent.getChatStyle()
-            .setChatHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, hoverComponent));
-
-        return nameComponent;
-    }
-
-    // Sends a translated chat message to every online player who can use /tempora (see CommandUtils.mayUseTempora).
-    // Done this way so ServerUtilities permissions granted for Tempora also get these messages
-    public static void sendMessageToAuthorisedTemporaUsers(String translationKey, Object... params) {
-        sendMessageToAuthorisedTemporaUsers(new ChatComponentTranslation(translationKey, params));
-    }
-
-    // Sends a chat message to every online player who can use /tempora (see CommandUtils.mayUseTempora)
-    public static void sendMessageToAuthorisedTemporaUsers(IChatComponent message) {
-        MinecraftServer server = MinecraftServer.getServer();
-        if (server == null) return;
-
-        ServerConfigurationManager scm = server.getConfigurationManager();
-        if (scm == null) return;
-
-        for (EntityPlayerMP player : scm.playerEntityList) {
-            if (CommandUtils.mayUseTempora(player)) {
-                player.addChatMessage(message);
-            }
-        }
     }
 
     // Careful, this tab completes every player who's ever been on the server, not just online ones

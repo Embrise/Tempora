@@ -1,10 +1,5 @@
 package com.colen.tempora.regions;
 
-import static com.colen.tempora.utils.ChatUtils.createHoverableClickable;
-import static com.colen.tempora.utils.CommandUtils.teleportChatComponent;
-import static com.colen.tempora.utils.PlayerUtils.playerNameFromUUID;
-import static com.colen.tempora.utils.TimeUtils.formatTime;
-
 import java.awt.Color;
 import java.util.Collections;
 import java.util.Map;
@@ -13,16 +8,8 @@ import java.util.concurrent.ConcurrentSkipListMap;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
-import net.minecraft.util.ChatComponentText;
-import net.minecraft.util.ChatComponentTranslation;
-import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.IChatComponent;
 
 import org.jetbrains.annotations.Nullable;
-
-import com.colen.tempora.TemporaLoggerManager;
-import com.colen.tempora.rendering.regions.RegionRenderMode;
-import com.colen.tempora.utils.CommandUtils;
 
 public class TemporaWorldRegion {
 
@@ -34,12 +21,10 @@ public class TemporaWorldRegion {
     private final double minX, minY, minZ;
     private final double maxX, maxY, maxZ;
 
-    private long renderStartTimeMs; // When this object should start rendering
     private long regionOriginTimeMs; // When the region itself was defined
     private String regionUUID;
     private String playerAuthorUUID;
     private Color color;
-    private RegionRenderMode renderMode;
     private String label;
 
     // Keyed by logger name not the logger, so a rule for a disabled or removed logger survives save/load instead of
@@ -101,14 +86,6 @@ public class TemporaWorldRegion {
         return (minZ + maxZ) / 2.0;
     }
 
-    public long getRenderStartTimeMs() {
-        return renderStartTimeMs;
-    }
-
-    public void setRenderStartTimeMs(long renderStartTimeMs) {
-        this.renderStartTimeMs = renderStartTimeMs;
-    }
-
     public long getRegionOriginTimeMs() {
         return regionOriginTimeMs;
     }
@@ -139,14 +116,6 @@ public class TemporaWorldRegion {
 
     public void setColor(Color color) {
         this.color = color;
-    }
-
-    public RegionRenderMode getRenderMode() {
-        return renderMode;
-    }
-
-    public void setRenderMode(RegionRenderMode renderMode) {
-        this.renderMode = renderMode;
     }
 
     public String getLabel() {
@@ -235,8 +204,6 @@ public class TemporaWorldRegion {
         region.regionOriginTimeMs = tag.getLong("regionOriginTimeMs");
         region.regionUUID = tag.getString("regionUUID");
         region.playerAuthorUUID = tag.getString("playerAuthorUUID");
-        // Only real regions get saved, wand highlights are client only
-        region.renderMode = RegionRenderMode.REGION;
 
         int colorRed = tag.getInteger("colorRed");
         int colorGreen = tag.getInteger("colorGreen");
@@ -254,64 +221,4 @@ public class TemporaWorldRegion {
         return region;
     }
 
-    // Clickable corner blocks, matching the inclusive coords typed into /tempora region create
-    public IChatComponent getMinCornerChatComponent() {
-        return teleportChatComponent(minX, minY, minZ, dimID, CommandUtils.TeleportType.BLOCK);
-    }
-
-    public IChatComponent getMaxCornerChatComponent() {
-        return teleportChatComponent(maxX - 1, maxY - 1, maxZ - 1, dimID, CommandUtils.TeleportType.BLOCK);
-    }
-
-    public IChatComponent getMidpointChatComponent() {
-        return teleportChatComponent(getMidX(), getMidY(), getMidZ(), dimID, CommandUtils.TeleportType.EXACT);
-    }
-
-    public IChatComponent getTeleportToRegionChatComponent() {
-        ChatComponentTranslation line = new ChatComponentTranslation(
-            "tempora.command.region.list.entry",
-            createHoverableClickable(label, regionUUID),
-            getMinCornerChatComponent(),
-            getMaxCornerChatComponent(),
-            getMidpointChatComponent(),
-            formatTime(regionOriginTimeMs),
-            playerNameFromUUID(playerAuthorUUID));
-
-        line.getChatStyle()
-            .setColor(EnumChatFormatting.YELLOW);
-
-        return line;
-    }
-
-    // E.g. "Rules: block ON, death OFF"
-    public IChatComponent getRulesChatComponent() {
-        if (loggerRules.isEmpty()) {
-            IChatComponent none = new ChatComponentTranslation("tempora.region.rules.none");
-            none.getChatStyle()
-                .setColor(EnumChatFormatting.GRAY);
-            return none;
-        }
-
-        IChatComponent rules = new ChatComponentText("");
-        boolean first = true;
-        for (Map.Entry<String, LogRule> rule : loggerRules.entrySet()) {
-            if (!first) rules.appendSibling(new ChatComponentText(", "));
-            first = false;
-
-            rules.appendSibling(new ChatComponentText(TemporaLoggerManager.displayName(rule.getKey()) + " "));
-            rules.appendSibling(ruleChatComponent(rule.getValue()));
-        }
-
-        IChatComponent line = new ChatComponentTranslation("tempora.region.rules", rules);
-        line.getChatStyle()
-            .setColor(EnumChatFormatting.GRAY);
-        return line;
-    }
-
-    public static IChatComponent ruleChatComponent(LogRule rule) {
-        IChatComponent component = new ChatComponentText(rule.name());
-        component.getChatStyle()
-            .setColor(rule == LogRule.ON ? EnumChatFormatting.GREEN : EnumChatFormatting.RED);
-        return component;
-    }
 }

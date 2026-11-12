@@ -12,8 +12,6 @@ import com.colen.tempora.utils.GenericUtils;
 // - tempora.cfg, whether Tempora runs at all (enabled)
 // - positional_loggers.cfg and global_loggers.cfg, a section per logger of that kind. Each logger reads its own with
 // Forge's Configuration since loggers from other mods add their own sections at runtime
-// - commands.cfg, CommandsConfig
-// - client.cfg, ClientConfig and DebugConfig, client only
 public class Config {
 
     // Under the Forge config folder
@@ -43,7 +41,7 @@ public class Config {
             "enabled",
             GENERAL_CATEGORY,
             GenericUtils.isDevEnvironment(),
-            "Turns Tempora on, in singleplayer and on servers alike. While off, nothing is logged, no databases are created and /tempora only says how to turn it on. Each logger can also be turned off on its own, in positional_loggers.cfg or global_loggers.cfg. Needs a restart.");
+            "Turns server-side collection on. While off, nothing is logged and no databases are created. Each logger can also be turned off on its own, in positional_loggers.cfg or global_loggers.cfg. Needs a restart.");
         // Headless Horizon-QA runs (pack CI, runFullPackServerTests) turn it on so the gametests test something. The
         // pack ships it off. Never saved to the file
         if ("ci".equalsIgnoreCase(System.getProperty("horizonqa.mode"))) enabled = true;

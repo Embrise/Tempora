@@ -1,29 +1,17 @@
 package com.colen.tempora.loggers.generic;
 
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-import net.minecraft.command.ICommandSender;
-import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.util.IChatComponent;
 import net.minecraftforge.common.config.Configuration;
 
-import com.colen.tempora.commands.TemporaCommand;
 import com.colen.tempora.regions.LogRule;
 import com.colen.tempora.regions.TemporaRegionRegistry;
 import com.colen.tempora.regions.TemporaWorldRegion;
-import com.colen.tempora.utils.PlayerFilter;
-import com.colen.tempora.utils.TextFilter;
-import com.colen.tempora.utils.TimeWindow;
 
-/**
- * Logger for events at a place, like a block breaking or a mob dying. Stored with dimension and position, follows
- * region rules and gets looked up around a position (/tempora lookup, the wand). Results go to the player's client
- * which draws them with this logger's renderer from {@link com.colen.tempora.rendering.events.EventRenderers}
- */
+/** Logger for events with dimension and coordinates. Saved region rules control collection. */
 @SuppressWarnings("SqlDialectInspection")
 public abstract class GenericPositionalLogger<EventInfo extends PositionalEventInfo> extends GenericLogger<EventInfo> {
 
@@ -38,14 +26,6 @@ public abstract class GenericPositionalLogger<EventInfo extends PositionalEventI
     // Whether this logs where no region has a rule for it
     public boolean logsByDefault() {
         return logByDefault;
-    }
-
-    // Everywhere unless a region turns it off, or only where a region turns it on
-    @Override
-    protected void addSettingsInfo(List<IChatComponent> lines) {
-        super.addSettingsInfo(lines);
-        lines.add(
-            settingLine(logByDefault ? "tempora.logger.setting.everywhere" : "tempora.logger.setting.regions_only"));
     }
 
     // Smallest region here with a rule for this logger decides, otherwise logByDefault does. Full rules in
@@ -90,7 +70,7 @@ public abstract class GenericPositionalLogger<EventInfo extends PositionalEventI
             "logByDefault",
             getLoggerName(),
             defaultForLogByDefault(),
-            "Whether this logger records events in places where no region has a rule for it. Use /tempora region set to turn it ON or OFF inside specific regions.");
+            "Whether this logger records events in places where no region has a rule for it. Existing saved region rules can turn it ON or OFF inside specific regions.");
     }
 
     @Override
@@ -104,81 +84,4 @@ public abstract class GenericPositionalLogger<EventInfo extends PositionalEventI
         return indexes;
     }
 
-    /**
-     * Latest events up to {@code limit} in a cube {@code radius} blocks out from a block, on the query thread (see
-     * {@link TemporaQueries}). Radius 0 is just that block. Showing them lists them in chat and draws them, silent if
-     * there are none so callers checking lots of loggers can say so once
-     */
-    public final FoundEvents<EventInfo> findEventsNear(int dimensionId, int centreX, int centreY, int centreZ,
-        int radius, TimeWindow window, PlayerFilter players, int limit) {
-        return findEventsNear(dimensionId, centreX, centreY, centreZ, radius, window, players, TextFilter.any(), limit);
-    }
-
-    /** Same but only events with something {@code filter} matches, see {@link TextFilter} */
-    public final FoundEvents<EventInfo> findEventsNear(int dimensionId, int centreX, int centreY, int centreZ,
-        int radius, TimeWindow window, PlayerFilter players, TextFilter filter, int limit) {
-
-        // No player column means nothing here can match a player filter
-        String playerColumn = playerColumn();
-        if (!players.isAnyone() && playerColumn == null) return FoundEvents.none(this);
-        String nameSql = "";
-        if (!filter.isAny()) {
-            String condition = textFilterCondition(filter);
-            // Nothing here that has a name f: matched
-            if (condition == null) return FoundEvents.none(this);
-            nameSql = " AND " + condition;
-        }
-
-        // Whole blocks, block n covers n <= x < n + 1 so a mob standing in it (x = n + 0.5) gets found too. The + keeps
-        // SQLite off the player index, which would read every event that player has anywhere
-        String sql = String.format("""
-            SELECT * FROM %s
-            WHERE x >= ? AND x < ?
-              AND y >= ? AND y < ?
-              AND z >= ? AND z < ?
-              AND dimensionID = ?
-              AND timestamp >= ? AND timestamp <= ?%s%s
-            ORDER BY timestamp DESC
-            LIMIT ?;
-            """, getLoggerName(), players.isAnyone() ? "" : players.sqlCondition("+" + playerColumn), nameSql);
-
-        List<EventInfo> events;
-        try {
-            events = queryEvents(sql, ps -> {
-                long now = System.currentTimeMillis();
-
-                ps.setInt(1, centreX - radius);
-                ps.setInt(2, centreX + radius + 1);
-
-                ps.setInt(3, centreY - radius);
-                ps.setInt(4, centreY + radius + 1);
-
-                ps.setInt(5, centreZ - radius);
-                ps.setInt(6, centreZ + radius + 1);
-
-                ps.setInt(7, dimensionId);
-
-                ps.setLong(8, window.oldestMillis(now));
-                ps.setLong(9, window.newestMillis(now));
-
-                int next = players.bind(ps, 10);
-                ps.setInt(next, limit);
-            });
-        } catch (SQLException e) {
-            return FoundEvents.failed(this, e);
-        }
-
-        return FoundEvents.found(this, events, limit, TemporaCommand.LOOKUP.command("l:" + getShortName()));
-    }
-
-    // Tells the client what to draw, if anything. Only events in the player's dimension since that's all the client
-    // draws, and they might've changed dimension since looking
-    @Override
-    final void drawInWorld(ICommandSender sender, List<EventInfo> events) {
-        if (!(sender instanceof EntityPlayerMP player)) return;
-
-        for (EventInfo eventData : events) {
-            if (eventData.dimensionID == player.dimension) RenderEventPacket.sendSafely(eventData, player);
-        }
-    }
 }

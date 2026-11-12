@@ -1,37 +1,24 @@
 package com.colen.tempora.gametests;
 
-import static com.colen.tempora.gametests.TestSupport.assertWellFormed;
-import static com.colen.tempora.gametests.TestSupport.eventsNear;
-import static com.colen.tempora.gametests.TestSupport.region;
-import static com.gtnewhorizons.horizonqa.api.TestPos.at;
-
 import java.io.File;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import net.minecraft.init.Blocks;
-import net.minecraft.util.IChatComponent;
 import net.minecraftforge.common.config.Configuration;
 
 import org.jetbrains.annotations.NotNull;
 
 import com.colen.tempora.Tempora;
-import com.colen.tempora.TemporaEvents;
-import com.colen.tempora.chat.ChatComponentStackTrace;
 import com.colen.tempora.loggers.block_change.BlockChangeEventInfo;
 import com.colen.tempora.loggers.block_change.BlockChangeLogger;
 import com.colen.tempora.loggers.generic.GenericEventInfo;
 import com.colen.tempora.loggers.generic.LoggerDatabase;
-import com.colen.tempora.loggers.generic.PositionalEventInfo;
-import com.colen.tempora.regions.LogRule;
 import com.colen.tempora.utils.DatabaseUtils;
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
-import com.gtnewhorizons.horizonqa.api.TestPos;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 
@@ -40,56 +27,6 @@ import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 // it on click
 @GameTestHolder(Tempora.MODID)
 public class StackTraceTests {
-
-    // Two blocks changed by the same code have the same trace, stored once, and both read it back. Their chat lines
-    // carry it in [Trace] and survive the trip to the client
-    @GameTest(timeoutTicks = 200)
-    public static void blockChangesStoreTheirTraceOnce(GameTestHelper helper) {
-        BlockChangeLogger logger = TemporaEvents.blockChangeLogger;
-        TestPos centre = helper.absolute(at(2, 1, 2));
-        Probe<List<PositionalEventInfo>> stored = new Probe<>(helper, "blockChangesStoreTheirTraceOnce");
-
-        helper.startSequence()
-            .thenExecute("change two blocks from the same line of code", () -> {
-                region(helper, "test_traces", at(1, 1, 2), at(3, 1, 2), TemporaEvents.BLOCK_CHANGE, LogRule.ON);
-                for (int x = 1; x <= 3; x += 2) helper.setBlock(at(x, 1, 2), Blocks.gold_block);
-            })
-            .thenWaitUntil(
-                "both changes are stored",
-                100,
-                () -> helper.assertEquals(
-                    2L,
-                    stored.poll(() -> eventsNear(helper, logger, centre, 1))
-                        .size(),
-                    "events"))
-            .thenExecute("they share one stored trace, which their chat lines carry", () -> {
-                BlockChangeEventInfo first = (BlockChangeEventInfo) stored.latest()
-                    .get(0);
-                BlockChangeEventInfo second = (BlockChangeEventInfo) stored.latest()
-                    .get(1);
-
-                helper.assertNotNull(first.getStackTrace(), "the trace wasn't read back with the event");
-                helper.assertEquals(first.stackTraceID, second.stackTraceID, "the same code should give the same ID");
-                helper.assertEquals(first.getStackTrace(), second.getStackTrace(), "the same trace");
-                helper.assertTrue(
-                    first.stackTraceID > 0 && first.stackTraceID < 1_000_000,
-                    "traces are stored under a small number, got " + first.stackTraceID);
-
-                ChatComponentStackTrace trace = findTrace(first.localiseText());
-                helper.assertNotNull(trace, "the chat line has no [Trace]");
-                helper.assertEquals(first.getStackTrace(), trace.getTrace(), "[Trace] carries the stored trace");
-
-                // Chat reaches the client as JSON
-                IChatComponent received = IChatComponent.Serializer
-                    .func_150699_a(IChatComponent.Serializer.func_150696_a(first.localiseText()));
-                ChatComponentStackTrace receivedTrace = findTrace(received);
-                helper.assertNotNull(receivedTrace, "[Trace] didn't survive the trip to the client");
-                helper.assertEquals(first.getStackTrace(), receivedTrace.getTrace(), "[Trace] after JSON");
-
-                assertWellFormed(helper, logger, stored.latest());
-            })
-            .thenSucceed();
-    }
 
     // Traces get read from the db so a restart loses nothing, a new logger on the same db (like after a restart) reads
     // the trace back. Once no event points at it pruning deletes it
@@ -170,22 +107,6 @@ public class StackTraceTests {
     }
 
     // Helpers
-
-    // The [Trace] in a chat line wherever it is, a sibling or a translation arg
-    private static ChatComponentStackTrace findTrace(IChatComponent component) {
-        if (component instanceof ChatComponentStackTrace trace) return trace;
-        List<Object> children = new ArrayList<>(component.getSiblings());
-        if (component instanceof net.minecraft.util.ChatComponentTranslation translation) {
-            Collections.addAll(children, translation.getFormatArgs());
-        }
-        for (Object child : children) {
-            if (child instanceof IChatComponent childComponent) {
-                ChatComponentStackTrace found = findTrace(childComponent);
-                if (found != null) return found;
-            }
-        }
-        return null;
-    }
 
     // Config for a logger the test makes, defaults only and never saved. Forge creates the file empty so it gets
     // deleted

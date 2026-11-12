@@ -5,8 +5,6 @@ import static com.colen.tempora.utils.GenericUtils.isClientSide;
 import static com.colen.tempora.utils.PlayerUtils.UNKNOWN_PLAYER_NAME;
 import static com.colen.tempora.utils.nbt.NBTUtils.getEncodedTileEntityNBT;
 
-import java.util.List;
-
 import javax.annotation.Nullable;
 
 import net.minecraft.block.Block;
@@ -15,7 +13,6 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
 import net.minecraftforge.common.config.Configuration;
 import net.minecraftforge.common.util.BlockSnapshot;
@@ -57,20 +54,13 @@ public class PlayerBlockPlaceLogger extends GenericPositionalLogger<PlayerBlockP
     private boolean logNBT;
 
     @Override
-    protected void addSettingsInfo(List<IChatComponent> lines) {
-        super.addSettingsInfo(lines);
-        lines.add(
-            settingLine(logNBT ? "tempora.logger.setting.nbt_blocks.on" : "tempora.logger.setting.nbt_blocks.off"));
-    }
-
-    @Override
     public void handleCustomLoggerConfig(Configuration config) {
         logNBT = config.getBoolean(
             "logNBT",
             getLoggerName(),
             true,
             """
-                If true, it will log the NBT of all blocks changes which interact with this event. This improves rendering of events and gives a better history.
+                If true, it will log the NBT of all blocks changes which interact with this event. This preserves the full block state for database investigation.
                 WARNING: NBT may be large and this could cause the database to grow much quicker.
                 """);
     }

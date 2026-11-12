@@ -21,6 +21,11 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 
 public class EntityDeathLogger extends GenericPositionalLogger<EntityDeathEventInfo> {
 
+    @Override
+    protected boolean defaultForEnabled() {
+        return false;
+    }
+
     // The player that killed it, if any
     @Override
     protected String playerColumn() {

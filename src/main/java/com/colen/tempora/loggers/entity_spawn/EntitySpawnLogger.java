@@ -23,6 +23,11 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 public class EntitySpawnLogger extends GenericPositionalLogger<EntitySpawnEventInfo> {
 
     @Override
+    protected boolean defaultForEnabled() {
+        return false;
+    }
+
+    @Override
     public @NotNull String getLoggerName() {
         return TemporaEvents.ENTITY_SPAWN;
     }

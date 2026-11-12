@@ -2,14 +2,12 @@ package com.colen.tempora.loggers.item_pickup_drop;
 
 import static com.colen.tempora.utils.GenericUtils.isClientSide;
 
-import java.util.List;
 import java.util.Map;
 
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.IChatComponent;
 import net.minecraftforge.common.config.Configuration;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraftforge.event.entity.player.PlayerDropsEvent;
@@ -123,12 +121,6 @@ public class ItemPickupDropLogger extends GenericPositionalLogger<ItemPickupDrop
         eventInfo.rotationPitch = player.rotationPitch;
 
         logEvent(eventInfo, player.worldObj.provider.dimensionId, player.posX, player.posY, player.posZ);
-    }
-
-    @Override
-    protected void addSettingsInfo(List<IChatComponent> lines) {
-        super.addSettingsInfo(lines);
-        lines.add(settingLine(logNBT ? "tempora.logger.setting.nbt_items.on" : "tempora.logger.setting.nbt_items.off"));
     }
 
     @Override

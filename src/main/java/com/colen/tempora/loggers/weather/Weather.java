@@ -1,11 +1,6 @@
 package com.colen.tempora.loggers.weather;
 
-import java.util.Locale;
-
-import net.minecraft.util.ChatComponentText;
-import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
 
 // Weather players see in a world, stored by name
@@ -31,18 +26,5 @@ public enum Weather {
     }
 
     // Stored name translated, shown as is if it's not one of these (e.g. written by a newer version)
-    public static IChatComponent chatComponent(String storedName) {
-        for (Weather weather : values()) {
-            if (weather.name()
-                .equals(storedName)) {
-                IChatComponent name = new ChatComponentTranslation(
-                    "tempora.weather." + weather.name()
-                        .toLowerCase(Locale.ROOT));
-                name.getChatStyle()
-                    .setColor(weather.colour);
-                return name;
-            }
-        }
-        return new ChatComponentText(storedName);
-    }
+
 }

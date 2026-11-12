@@ -14,8 +14,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
-import com.colen.tempora.loggers.generic.PositionalEventInfo;
-
 public class NBTUtils {
 
     // Stored in place of NBT so kept to a char at most, nearly every block and item event has one. None of them can be
@@ -92,37 +90,6 @@ public class NBTUtils {
         } else {
             return NBT_DISABLED;
         }
-    }
-
-    // ByteBufUtils.writeUTF8String takes at most this many bytes, and encoded NBT is Base64 so one byte per char
-    private static final int MAX_CLIENT_NBT_LENGTH = 16383;
-
-    // Events already warned about, so each gets logged once instead of on every lookup that sends it (and twice per
-    // send since RenderEventPacket.sendSafely writes it once to check it first)
-    private static final int MAX_WARNED_EVENTS = 1_000;
-    private static final Set<String> WARNED_EVENTS = ConcurrentHashMap.newKeySet();
-
-    // Encoded NBT as sent to the client to draw an event. As stored, unless it's too long for a packet string, then the
-    // client only gets told there was some and draws the block with a fresh TE
-    public static String forClient(String encodedNBT, PositionalEventInfo event) {
-        if (encodedNBT == null || encodedNBT.length() <= MAX_CLIENT_NBT_LENGTH) return encodedNBT;
-
-        if (WARNED_EVENTS.size() >= MAX_WARNED_EVENTS) WARNED_EVENTS.clear();
-        if (WARNED_EVENTS.add(event.getLoggerName() + ":" + event.eventID)) {
-            LOG.warn(
-                "{} event {} at {}, {}, {} in dimension {} has {} characters of tile entity NBT, more than the {} a packet "
-                    + "can carry. It is drawn with an empty tile entity instead (e.g. a chest without its items); the NBT "
-                    + "is still stored in full.",
-                event.getLoggerName(),
-                event.eventID,
-                event.x,
-                event.y,
-                event.z,
-                event.dimensionID,
-                encodedNBT.length(),
-                MAX_CLIENT_NBT_LENGTH);
-        }
-        return NBT_DISABLED;
     }
 
     // Items already warned about, see getEncodedItemNBT

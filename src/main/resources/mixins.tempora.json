@@ -22,10 +22,6 @@
     "MixinWorldServer",
     "accessors.InventoryLargeChestAccessor"
   ],
-  "client": [
-    "accessors.ForgeHooksClientAccessor",
-    "client.MixinGuiChat"
-  ],
-  "server": [
-  ]
+  "client": [],
+  "server": []
 }

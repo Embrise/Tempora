@@ -22,7 +22,6 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.item.EntityXPOrb;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.util.IChatComponent;
 import net.minecraftforge.common.config.Configuration;
 import net.minecraftforge.event.entity.living.LivingEvent.LivingUpdateEvent;
 
@@ -37,6 +36,11 @@ import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 
 public class EntityPositionLogger extends GenericPositionalLogger<EntityPositionEventInfo> {
+
+    @Override
+    protected boolean defaultForEnabled() {
+        return false;
+    }
 
     @Override
     public @NotNull String getLoggerName() {
@@ -198,12 +202,6 @@ public class EntityPositionLogger extends GenericPositionalLogger<EntityPosition
                     - LAST_SEEN_INTERVAL_MILLISECONDS);
             ps.executeUpdate();
         }
-    }
-
-    @Override
-    protected void addSettingsInfo(List<IChatComponent> lines) {
-        super.addSettingsInfo(lines);
-        lines.add(settingLine("tempora.logger.setting.interval", ticks(entityMovementLoggingInterval)));
     }
 
     @Override

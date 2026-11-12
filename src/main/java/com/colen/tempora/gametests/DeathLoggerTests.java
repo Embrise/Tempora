@@ -1,6 +1,5 @@
 package com.colen.tempora.gametests;
 
-import static com.colen.tempora.gametests.LookupTests.assertShown;
 import static com.colen.tempora.gametests.PositionalLoggerTests.assertCount;
 import static com.colen.tempora.gametests.PositionalLoggerTests.eventsAtPlayer;
 import static com.colen.tempora.gametests.PositionalLoggerTests.uuid;
@@ -12,20 +11,15 @@ import java.util.List;
 
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.monster.EntityZombie;
-import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.util.DamageSource;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 
 import com.colen.tempora.Tempora;
 import com.colen.tempora.TemporaEvents;
-import com.colen.tempora.commands.LookupCommand;
-import com.colen.tempora.loggers.generic.FoundEvents;
 import com.colen.tempora.loggers.generic.PositionalEventInfo;
 import com.colen.tempora.loggers.player_death.PlayerDeathEventInfo;
-import com.colen.tempora.utils.PlayerFilter;
 import com.colen.tempora.utils.PlayerUtils;
-import com.colen.tempora.utils.TimeWindow;
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
 import com.gtnewhorizons.horizonqa.api.TestPos;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
@@ -108,60 +102,6 @@ public class DeathLoggerTests {
                 helper.assertEquals("", event.killerMob, "killerMob");
                 helper.assertEquals("player", event.damageType, "damageType");
             })
-            .thenSucceed();
-    }
-
-    // p: on mob deaths goes by the player who killed the mob
-    @GameTest(timeoutTicks = TIMEOUT_TICKS)
-    public static void playerFilterFindsTheirKills(GameTestHelper helper) {
-        FakePlayer alice = fakePlayer(helper, "kill_alice");
-        FakePlayer bob = fakePlayer(helper, "kill_bob");
-        TestPos pos = helper.absolute(BLOCK);
-        int dim = helper.getWorld().provider.dimensionId;
-        int n = LookupCommand.DEFAULT_COUNT;
-        Probe<FoundEvents<?>> onlyAlice = new Probe<>(helper, "playerFilterFindsTheirKills.onlyAlice");
-        Probe<FoundEvents<?>> both = new Probe<>(helper, "playerFilterFindsTheirKills.both");
-
-        helper.startSequence()
-            .thenExecute("alice and bob each kill a pig", () -> {
-                for (FakePlayer player : new FakePlayer[] { alice, bob }) {
-                    EntityPig pig = new EntityPig(helper.getWorld());
-                    pig.setPosition(pos.x() + 0.5, pos.y(), pos.z() + 0.5);
-                    die(helper, pig, DamageSource.causePlayerDamage(player));
-                }
-            })
-            .thenWaitUntil(
-                "l:mobdeath p:alice finds hers",
-                WRITE_TICKS,
-                () -> assertShown(
-                    helper,
-                    onlyAlice.poll(
-                        () -> TemporaEvents.entityDeathLogger.findEventsNear(
-                            dim,
-                            pos.x(),
-                            pos.y(),
-                            pos.z(),
-                            1,
-                            TimeWindow.allTime(),
-                            PlayerFilter.parse(uuid(alice)),
-                            n)),
-                    1))
-            .thenWaitUntil(
-                "l:mobdeath p:alice,bob finds both",
-                WRITE_TICKS,
-                () -> assertShown(
-                    helper,
-                    both.poll(
-                        () -> TemporaEvents.entityDeathLogger.findEventsNear(
-                            dim,
-                            pos.x(),
-                            pos.y(),
-                            pos.z(),
-                            1,
-                            TimeWindow.allTime(),
-                            PlayerFilter.parse(uuid(alice) + "," + uuid(bob)),
-                            n)),
-                    2))
             .thenSucceed();
     }
 

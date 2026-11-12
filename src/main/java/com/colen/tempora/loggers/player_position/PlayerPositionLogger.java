@@ -1,11 +1,8 @@
 package com.colen.tempora.loggers.player_position;
 
-import java.util.List;
-
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.IChatComponent;
 import net.minecraftforge.common.config.Configuration;
 
 import org.jetbrains.annotations.NotNull;
@@ -46,12 +43,6 @@ public class PlayerPositionLogger extends GenericPositionalLogger<PlayerPosition
     }
 
     private int playerPositionLoggingInterval;
-
-    @Override
-    protected void addSettingsInfo(List<IChatComponent> lines) {
-        super.addSettingsInfo(lines);
-        lines.add(settingLine("tempora.logger.setting.interval", ticks(playerPositionLoggingInterval)));
-    }
 
     @Override
     public void handleCustomLoggerConfig(Configuration config) {

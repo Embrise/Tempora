@@ -23,20 +23,15 @@ import java.util.function.Supplier;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
-import net.minecraft.util.ChatComponentText;
-import net.minecraft.util.ChatComponentTranslation;
-import net.minecraft.util.IChatComponent;
 import net.minecraftforge.common.config.Configuration;
 
 import org.jetbrains.annotations.NotNull;
 
 import com.colen.tempora.Tempora;
 import com.colen.tempora.TemporaEvents;
-import com.colen.tempora.commands.LookupCommand;
 import com.colen.tempora.enums.LoggerEventType;
 import com.colen.tempora.loggers.entity_position.EntityPositionEventInfo;
 import com.colen.tempora.loggers.entity_position.EntityPositionLogger;
-import com.colen.tempora.loggers.generic.FoundEvents;
 import com.colen.tempora.loggers.generic.GenericGlobalLogger;
 import com.colen.tempora.loggers.generic.GenericLogger;
 import com.colen.tempora.loggers.generic.GenericPositionalLogger;
@@ -50,18 +45,15 @@ import com.colen.tempora.loggers.generic.column.ColumnDef;
 import com.colen.tempora.loggers.generic.column.ColumnType;
 import com.colen.tempora.loggers.generic.column.names.NamePart;
 import com.colen.tempora.loggers.generic.column.names.NameRole;
-import com.colen.tempora.loggers.generic.column.names.ShownNames;
 import com.colen.tempora.loggers.generic.column.names.lookups.AchievementNames;
 import com.colen.tempora.loggers.generic.column.names.lookups.ItemNames;
 import com.colen.tempora.loggers.generic.column.names.lookups.MobNames;
 import com.colen.tempora.loggers.player_block_break.PlayerBlockBreakEventInfo;
 import com.colen.tempora.utils.DatabaseUtils;
-import com.colen.tempora.utils.PlayerFilter;
 import com.colen.tempora.utils.PlayerUtils;
 import com.colen.tempora.utils.ReflectionUtils;
 import com.colen.tempora.utils.ResolvedNames;
 import com.colen.tempora.utils.TextFilter;
-import com.colen.tempora.utils.TimeWindow;
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
 import com.gtnewhorizons.horizonqa.api.TestPos;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
@@ -183,11 +175,6 @@ public class DatabaseTests {
         public int addedLater = 7;
 
         @Override
-        public IChatComponent localiseText() {
-            return new ChatComponentText(note);
-        }
-
-        @Override
         public String getLoggerName() {
             return "TemporaTestMigrationLogger";
         }
@@ -249,11 +236,6 @@ public class DatabaseTests {
 
         @Column
         public String owner;
-
-        @Override
-        public IChatComponent localiseText() {
-            return new ChatComponentText(owner);
-        }
 
         @Override
         public String getLoggerName() {
@@ -336,87 +318,12 @@ public class DatabaseTests {
         public double amount;
 
         @Override
-        public IChatComponent localiseText() {
-            return new ChatComponentText(note);
-        }
-
-        @Override
         public String getLoggerName() {
             return "TemporaTestNotANumberLogger";
         }
     }
 
     // One broken event
-
-    // An event whose chat line throws (e.g. a bug in another mod's logger) shows as a placeholder and the rest of the
-    // lookup shows as normal
-    @GameTest(timeoutTicks = 200)
-    public static void brokenEventShowsPlaceholder(GameTestHelper helper) throws Exception {
-        BrokenEventTestLogger logger = new BrokenEventTestLogger();
-        deleteDatabaseFiles(logger.getLoggerName());
-        LoggerDatabase database = logger.getDatabaseManager();
-        database.genericConfig(throwawayConfig(helper));
-        database.initialiseDatabase();
-        // Its files stay, the query thread keeps a connection open to it until the server stops
-        helper.afterTest(() -> {
-            try {
-                database.shutdownDatabase();
-            } catch (Exception ignored) {}
-        });
-
-        TestPos pos = helper.absolute(TestPos.at(2, 1, 2));
-        int dim = helper.getWorld().provider.dimensionId;
-        List<MigrationTestEvent> events = new ArrayList<>();
-        for (String note : new String[] { "fine", "boom" }) {
-            MigrationTestEvent event = new MigrationTestEvent();
-            event.timestamp = System.currentTimeMillis();
-            event.dimensionID = dim;
-            event.x = pos.x() + 0.5;
-            event.y = pos.y();
-            event.z = pos.z() + 0.5;
-            event.note = note;
-            events.add(event);
-        }
-        database.insertBatch(events);
-
-        Probe<FoundEvents<?>> lookup = new Probe<>(helper, "brokenEventShowsPlaceholder");
-        CapturingSender chat = new CapturingSender("brokenEventShowsPlaceholder.chat", helper.getWorld());
-
-        helper.startSequence()
-            .thenWaitUntil("the lookup shows both events", 100, () -> {
-                chat.getMessages()
-                    .clear();
-                helper.assertEquals(
-                    2L,
-                    lookup
-                        .poll(
-                            () -> logger.findEventsNear(
-                                dim,
-                                pos.x(),
-                                pos.y(),
-                                pos.z(),
-                                0,
-                                TimeWindow.allTime(),
-                                PlayerFilter.anyone(),
-                                LookupCommand.DEFAULT_COUNT))
-                        .show(chat),
-                    "events shown");
-            })
-            .thenExecute("the broken one is a placeholder, the other is shown", () -> {
-                List<String> lines = new ArrayList<>();
-                for (IChatComponent message : chat.getMessages()) {
-                    lines.add(
-                        message instanceof ChatComponentTranslation translation ? translation.getKey()
-                            : message.getUnformattedText());
-                }
-                helper.assertEquals(3L, lines.size(), "header and two lines, got " + lines);
-                helper.assertTrue(lines.contains("fine"), "the working event is shown, got " + lines);
-                helper.assertTrue(
-                    lines.contains("tempora.command.lookup.event_failed"),
-                    "the broken event is a placeholder, got " + lines);
-            })
-            .thenSucceed();
-    }
 
     // Migration test's events, from a logger whose chat line throws for a note of "boom"
     public static class BrokenEventTestLogger extends MigrationTestLogger {
@@ -438,12 +345,6 @@ public class DatabaseTests {
     }
 
     public static class BrokenTestEvent extends MigrationTestEvent {
-
-        @Override
-        public IChatComponent localiseText() {
-            if ("boom".equals(note)) throw new IllegalStateException("A deliberately broken event");
-            return new ChatComponentText(note);
-        }
 
         @Override
         public String getLoggerName() {
@@ -853,11 +754,6 @@ public class DatabaseTests {
                 .asList(NamePart.integer(BLOCK), NamePart.integer(META), NamePart.integer(TIER), NamePart.text(MODE));
         }
 
-        @Override
-        public void shownNames(ShownNames add) {
-            add.add("Fast Machine", 5, NamePart.ANY, 2, "fast");
-            add.add("Slow Machine", 6, 1, 1, "slow");
-        }
     }
 
     public static class MachineEvent extends CheckedTestEvent {
@@ -934,8 +830,6 @@ public class DatabaseTests {
             return Collections.singletonList(NamePart.text("name"));
         }
 
-        @Override
-        public void shownNames(ShownNames add) {}
     }
 
     public static class BadRoleEvent extends CheckedTestEvent {
@@ -976,11 +870,6 @@ public class DatabaseTests {
 
         @Column(type = ColumnType.PLAYER)
         public String playerUUID = PlayerUtils.UNKNOWN_PLAYER_NAME;
-
-        @Override
-        public IChatComponent localiseText() {
-            return new ChatComponentText(playerUUID);
-        }
 
         @Override
         public String getLoggerName() {
@@ -1064,11 +953,6 @@ public class DatabaseTests {
     }
 
     public abstract static class CheckedTestEvent extends GlobalEventInfo {
-
-        @Override
-        public IChatComponent localiseText() {
-            return new ChatComponentText("");
-        }
 
         @Override
         public String getLoggerName() {

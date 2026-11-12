@@ -282,9 +282,9 @@ public class LoggerDatabase {
         return dbConnection;
     }
 
-    // Only TemporaQueries opens these, one per logger for its query thread, so lookups never read on the server thread
+    // Caller owns this read-only connection and must close it. Run queries off the server thread.
     @NotNull
-    Connection getReadOnlyConnection() {
+    public Connection getReadOnlyConnection() {
         try {
             String dbUrl = jdbcUrl(logger.getLoggerName() + ".db");
 

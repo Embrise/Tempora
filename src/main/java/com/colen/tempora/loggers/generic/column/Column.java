@@ -5,9 +5,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-import com.colen.tempora.loggers.generic.column.names.NamePart;
 import com.colen.tempora.loggers.generic.column.names.NameRole;
-import com.colen.tempora.loggers.generic.column.names.lookups.ItemNames;
 
 /**
  * Marks an event field as a db column. Every column is NOT NULL and defaults to the field's value in a new event, which

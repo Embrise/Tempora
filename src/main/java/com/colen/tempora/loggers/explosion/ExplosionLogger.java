@@ -30,6 +30,11 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 
 public class ExplosionLogger extends GenericPositionalLogger<ExplosionEventInfo> {
 
+    @Override
+    protected boolean defaultForEnabled() {
+        return false;
+    }
+
     // Closest player, the exploder often isn't one
     @Override
     protected String playerColumn() {

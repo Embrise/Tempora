@@ -19,6 +19,11 @@ import cpw.mods.fml.relauncher.Side;
 // another mod). Dims without a sky like the Nether are skipped, they never have weather
 public class WeatherLogger extends GenericGlobalLogger<WeatherEventInfo> {
 
+    @Override
+    protected boolean defaultForEnabled() {
+        return false;
+    }
+
     // Each world's weather when last checked. A world seen for the first time is only noted since there's no change
     // yet. Weak so unloaded worlds get let go and a reloaded world starts fresh
     private final Map<World, Weather> lastWeather = new WeakHashMap<>();

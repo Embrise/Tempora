@@ -1,7 +1,5 @@
 package com.colen.tempora.loggers.generic;
 
-import net.minecraft.util.IChatComponent;
-
 import com.colen.tempora.loggers.generic.column.Column;
 
 /**
@@ -20,8 +18,6 @@ public abstract class GenericEventInfo {
 
     // Only the two kinds extend this directly
     GenericEventInfo() {}
-
-    public abstract IChatComponent localiseText();
 
     public abstract String getLoggerName();
 

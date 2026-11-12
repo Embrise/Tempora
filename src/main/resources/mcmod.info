@@ -3,10 +3,10 @@
 	"modList": [{
 		"modid": "${modId}",
 		"name": "${modName}",
-		"description": "Forge based tool for server admins to track griefing. Acts as a slimmed down alternative to prism.",
+		"description": "Server-side GTNH event collection into SQLite. No client installation or in-game visualization.",
 		"version": "${modVersion}",
 		"mcversion": "${minecraftVersion}",
-		"url": "https://github.com/Connor-Colenso/Tempora",
+		"url": "https://github.com/Embrise/Tempora",
 		"updateUrl": "",
 		"authorList": ["Colen"],
 		"credits": "",

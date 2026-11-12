@@ -7,13 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
-import net.minecraft.util.ChatComponentText;
-import net.minecraft.util.ChatComponentTranslation;
-import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.IChatComponent;
-
-import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentNumber;
-
 public class StackTraceUtils {
 
     // Enough to see which mod made a change, small enough for the whole trace to fit in one chat line
@@ -58,53 +51,6 @@ public class StackTraceUtils {
 
     // Trace as chat lines, most recent call first, e.g. "0. Chunk#func_150807_a:640", each with its line number in the
     // trace. Used for the hover on the server and printing the whole trace on the client
-    public static List<IChatComponent> toChatLines(String stackTrace) {
-        String[] lines = stackTrace.split("->");
-        List<IChatComponent> components = new ArrayList<>();
-
-        for (int index = 0; index < lines.length; index++) {
-            String trimmed = lines[index].trim();
-
-            // Format is fully.qualified.Class#method:line
-            String className = trimmed;
-            String methodName = "";
-            String lineNumber = "?";
-
-            int hashIndex = trimmed.lastIndexOf('#');
-            int colonIndex = trimmed.lastIndexOf(':');
-
-            if (hashIndex != -1) {
-                className = trimmed.substring(0, hashIndex);
-                methodName = trimmed.substring(hashIndex + 1, colonIndex != -1 ? colonIndex : trimmed.length());
-            }
-
-            if (colonIndex != -1 && colonIndex + 1 < trimmed.length()) {
-                String rawLine = trimmed.substring(colonIndex + 1);
-                lineNumber = rawLine.equals("-1") ? "?" : rawLine;
-            }
-
-            // Strip the package, keep the simple class name
-            int lastDot = className.lastIndexOf('.');
-            if (lastDot != -1 && lastDot + 1 < className.length()) {
-                className = className.substring(lastDot + 1);
-            }
-
-            String finalText = className + "#" + methodName + ":" + lineNumber;
-
-            IChatComponent lineNumberComp = new ChatComponentTranslation("%s. ", new ChatComponentNumber(index));
-            lineNumberComp.getChatStyle()
-                .setColor(EnumChatFormatting.YELLOW);
-
-            IChatComponent lineText = new ChatComponentText(finalText);
-            lineText.getChatStyle()
-                .setColor(EnumChatFormatting.GRAY);
-
-            IChatComponent fullLine = new ChatComponentTranslation("%s%s", lineNumberComp, lineText);
-            components.add(fullLine);
-        }
-
-        return components;
-    }
 
     private static long hash(String text) {
         try {

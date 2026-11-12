@@ -4,7 +4,6 @@ import static com.colen.tempora.Tempora.LOG;
 import static com.colen.tempora.utils.ReflectionUtils.getAllTableColumns;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -15,14 +14,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import net.minecraft.command.ICommandSender;
-import net.minecraft.event.ClickEvent;
-import net.minecraft.event.HoverEvent;
-import net.minecraft.util.ChatComponentText;
-import net.minecraft.util.ChatComponentTranslation;
-import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.IChatComponent;
-import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.config.Configuration;
 
@@ -30,17 +21,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.colen.tempora.TemporaLoggerManager;
-import com.colen.tempora.chat.ChatComponentWrappedTranslation;
-import com.colen.tempora.chat.EventChat;
 import com.colen.tempora.enums.LoggerEventType;
 import com.colen.tempora.loggers.generic.column.ColumnDef;
 import com.colen.tempora.loggers.generic.column.ColumnType;
-import com.colen.tempora.loggers.generic.column.names.NameRole;
-import com.colen.tempora.utils.PlayerFilter;
-import com.colen.tempora.utils.PlayerUtils;
 import com.colen.tempora.utils.TextFilter;
-import com.colen.tempora.utils.TimeWindow;
-import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentNumber;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 
@@ -76,8 +60,8 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
 
     private static volatile boolean loggersStarted;
 
-    // Why this logger can't store events right now, null if it can. Set by the worker, announceFailures tells ops from
-    // the server thread since the worker can't safely send chat
+    // Why this logger can't store events right now, null if it can. Set by the worker, announceFailures reports
+    // failures to the server log
     private volatile String failure;
     // Worker thread only
     private int consecutiveBatchFailures;
@@ -156,89 +140,6 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
 
     // What players type in commands, e.g. "break". Fine to change unlike getLoggerName
     public abstract @NotNull String getShortName();
-
-    /**
-     * Name shown in chat, e.g. "Player block breaks", from {@code tempora.logger.<logger name>.name} translated on the
-     * client. Loggers from other mods add the key to their own lang file, otherwise chat falls back to the short name
-     */
-    public final IChatComponent getDisplayName() {
-        String key = translationKey("name");
-        return StatCollector.canTranslate(key) ? new ChatComponentTranslation(key)
-            : new ChatComponentText(getShortName());
-    }
-
-    // From tempora.logger.<logger name>.description, wrapped and translated on the client
-    public final IChatComponent getDescription() {
-        String key = translationKey("description");
-        return new ChatComponentWrappedTranslation(
-            StatCollector.canTranslate(key) ? key : "tempora.logger.no_description");
-    }
-
-    // Description as a hover, for loggers that haven't started so their settings aren't known
-    public final IChatComponent getDescriptionHover() {
-        return whiteDescription();
-    }
-
-    // The [Info] hover in lookups, description then how the server has it set up, a grey line each
-    public final IChatComponent getInfoHover() {
-        List<IChatComponent> settings = new ArrayList<>();
-        addSettingsInfo(settings);
-        settings.add(
-            settingLine(
-                "tempora.logger.setting.retention",
-                duration(databaseManager.getOldestDataMilliseconds() / 1000)));
-        return EventChat.titledHover(whiteDescription(), settings.toArray(new IChatComponent[0]));
-    }
-
-    // White not grey since it opens a hover, see EventChat.titledHover
-    private IChatComponent whiteDescription() {
-        IChatComponent description = getDescription();
-        description.getChatStyle()
-            .setColor(EnumChatFormatting.WHITE);
-        return description;
-    }
-
-    /**
-     * Adds a line per server setting worth knowing when reading this logger's events (e.g. whether it saves NBT) to the
-     * [Info] hover. Retention always goes last. Override and call super, then add your own with {@link #settingLine},
-     * each line gets translated on the client with this server's values
-     */
-    protected void addSettingsInfo(List<IChatComponent> lines) {}
-
-    /**
-     * Settings line from a translation key and args. Args can be strings, numbers (formatted on the client) or another
-     * settingLine/duration
-     */
-    protected static ChatComponentWrappedTranslation settingLine(String key, Object... args) {
-        return new ChatComponentWrappedTranslation(key, args);
-    }
-
-    // Seconds as the biggest unit that divides them exactly, e.g. "4 months" or "10 seconds", translated on the client
-    protected static ChatComponentWrappedTranslation duration(long seconds) {
-        long[] unitSeconds = { 31_557_600L, 2_592_000L, 604_800L, 86_400L, 3_600L, 60L, 1L };
-        String[] units = { "year", "month", "week", "day", "hour", "minute", "second" };
-        for (int i = 0; i < units.length; i++) {
-            if (seconds > 0 && seconds % unitSeconds[i] == 0) {
-                long count = seconds / unitSeconds[i];
-                return new ChatComponentWrappedTranslation(
-                    "tempora.duration." + units[i] + (count == 1 ? ".one" : ".many"),
-                    count);
-            }
-        }
-        return new ChatComponentWrappedTranslation("tempora.duration.second.many", seconds);
-    }
-
-    // Ticks as a duration, or as ticks if not a whole number of seconds
-    protected static ChatComponentWrappedTranslation ticks(int ticks) {
-        if (ticks % 20 == 0) return duration(ticks / 20);
-        return new ChatComponentWrappedTranslation(
-            ticks == 1 ? "tempora.duration.tick.one" : "tempora.duration.tick.many",
-            ticks);
-    }
-
-    private String translationKey(String part) {
-        return "tempora.logger." + getLoggerName() + "." + part;
-    }
 
     /**
      * Column holding the player behind each event, matched by /tempora player and the p: filter of /tempora lookup. Has
@@ -368,7 +269,7 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
         }
     }
 
-    // Only every so often, not on every event while full, or it floods the log and ops' chat right when the server is
+    // Only every so often, not on every event while full, or it floods the log right when the server is
     // struggling
     private void warnQueueFull() {
         long now = System.currentTimeMillis();
@@ -379,10 +280,7 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
             "Maximum queue size of {} reached for {}, slowing server down.",
             maxEventsInQueueBeforeServerFreeze,
             getLoggerName());
-        PlayerUtils.sendMessageToAuthorisedTemporaUsers(
-            "tempora.warning.queue_too_large",
-            getLoggerName(),
-            new ChatComponentNumber(getQueueSize()));
+
     }
 
     // Whether to store this event at all, positional loggers check region rules here
@@ -514,8 +412,13 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
         }
     }
 
+    /** Default for newly generated configs; existing explicit enabled settings still take precedence. */
+    protected boolean defaultForEnabled() {
+        return true;
+    }
+
     public final void genericConfig(@NotNull Configuration config) {
-        isEnabledByConfig = config.getBoolean("enabled", getLoggerName(), true, "Enables this logger.");
+        isEnabledByConfig = config.getBoolean("enabled", getLoggerName(), defaultForEnabled(), "Enables this logger.");
         maxShutdownTimeoutMilliseconds = config.getInt(
             "maxShutdownTimeoutMilliseconds",
             getLoggerName(),
@@ -607,200 +510,7 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
 
     // Lookups
 
-    @FunctionalInterface
-    interface QueryParameters {
-
-        void set(PreparedStatement statement) throws SQLException;
-    }
-
-    /**
-     * Runs a read only query on this logger's db and returns events in query order. Query thread only, see
-     * {@link TemporaQueries}. Throws {@link TemporaQueries.QueryTimedOutException} if the lookup ran out of time
-     */
-    final List<EventInfo> queryEvents(String sql, QueryParameters parameters) throws SQLException {
-        try (PreparedStatement ps = TemporaQueries.connection(this)
-            .prepareStatement(sql)) {
-            parameters.set(ps);
-
-            List<EventInfo> events;
-            try (ResultSet rs = ps.executeQuery()) {
-                events = generateQueryResults(rs);
-            }
-            loadExtras(events, TemporaQueries.connection(this));
-            return events;
-        } catch (SQLException e) {
-            TemporaQueries.throwIfTimedOut();
-            throw e;
-        }
-    }
-
-    /**
-     * Latest events of the players picked out by {@code players}, up to {@code limit}, from anywhere. Query thread (see
-     * {@link TemporaQueries}) and only for loggers with a {@link #playerColumn}. Showing them lists them in chat with
-     * {@code narrowCommand} to search just this logger, and draws the ones in the sender's dimension. Says nothing if
-     * there are none so callers checking lots of loggers can report that once
-     */
-    public final FoundEvents<EventInfo> findEventsBy(PlayerFilter players, TimeWindow window, int limit,
-        String narrowCommand) {
-        String playerColumn = playerColumn();
-        if (playerColumn == null) throw new IllegalStateException(getLoggerName() + " has no player column.");
-
-        // One player hits the player index since "IN (?)" turns into "= ?". Only excluding players walks the timestamp
-        // index from the newest end instead
-        String sql = String.format("""
-            SELECT * FROM %s
-            WHERE timestamp >= ? AND timestamp <= ?%s
-            ORDER BY timestamp DESC
-            LIMIT ?;
-            """, getLoggerName(), players.sqlCondition(playerColumn));
-
-        List<EventInfo> events;
-        try {
-            events = queryEvents(sql, ps -> {
-                long now = System.currentTimeMillis();
-                ps.setLong(1, window.oldestMillis(now));
-                ps.setLong(2, window.newestMillis(now));
-                int index = players.bind(ps, 3);
-                ps.setInt(index, limit);
-            });
-        } catch (SQLException e) {
-            return FoundEvents.failed(this, e);
-        }
-
-        return FoundEvents.found(this, events, limit, narrowCommand);
-    }
-
     // Draws found events in the world for the sender, if this kind has anything to draw. Server thread
-    void drawInWorld(ICommandSender sender, List<EventInfo> events) {}
-
-    /**
-     * Header with the logger name and count, then the events in chat oldest first. Takes them newest first like they're
-     * queried, plus the query limit so the header can say there might be more. Clicking the header fills in
-     * {@code narrowCommand} to search just this logger. Says nothing if there are none so callers checking lots of
-     * loggers can
-     * report that once
-     */
-    final void sendEventsInChat(ICommandSender sender, List<EventInfo> newestFirst, int limit, String narrowCommand) {
-        if (newestFirst.isEmpty()) return;
-
-        int eventsFound = newestFirst.size();
-
-        // E.g. "Player block breaks (3) [Info]", clicking the name searches just this logger
-        IChatComponent nameHover = new ChatComponentTranslation(
-            "tempora.command.lookup.header.hover",
-            getDisplayName());
-        nameHover.getChatStyle()
-            .setColor(EnumChatFormatting.GRAY);
-        IChatComponent name = getDisplayName();
-        name.getChatStyle()
-            .setColor(EnumChatFormatting.GOLD)
-            .setChatHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, nameHover))
-            .setChatClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, narrowCommand));
-
-        IChatComponent info = new ChatComponentTranslation("tempora.chat.info");
-        info.getChatStyle()
-            .setColor(EnumChatFormatting.DARK_AQUA)
-            .setChatHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, getInfoHover()));
-
-        IChatComponent header = new ChatComponentTranslation(
-            "tempora.command.lookup.header",
-            name,
-            countLabel(eventsFound, limit),
-            info);
-        header.getChatStyle()
-            .setColor(EnumChatFormatting.GRAY);
-        sender.addChatMessage(header);
-
-        sendPendingWarning(sender);
-
-        // Newest at the bottom where chat gets read from
-        for (int i = eventsFound - 1; i >= 0; i--) {
-            sender.addChatMessage(chatLineOrPlaceholder(newestFirst.get(i)));
-        }
-    }
-
-    // E.g. "(3)", or "(latest 5)" when the lookup hit its limit so there could be more
-    static IChatComponent countLabel(int eventsFound, int limit) {
-        IChatComponent count = new ChatComponentTranslation(
-            eventsFound >= limit ? "tempora.command.lookup.header.latest" : "tempora.command.lookup.header.count",
-            new ChatComponentNumber(eventsFound));
-        count.getChatStyle()
-            .setColor(EnumChatFormatting.GRAY);
-        return count;
-    }
-
-    // Warn if loads of events are waiting to be written, shouldn't really happen
-    final void sendPendingWarning(ICommandSender sender) {
-        if (getQueueSize() <= 100) return;
-
-        IChatComponent tooMany = new ChatComponentTranslation(
-            "tempora.command.lookup.too_many_pending",
-            new ChatComponentNumber(getQueueSize()));
-        tooMany.getChatStyle()
-            .setColor(EnumChatFormatting.GOLD);
-        sender.addChatMessage(tooMany);
-    }
-
-    /**
-     * E.g. "[break]" before each of this logger's events when a lookup is sorted by time, name and description on
-     * hover. Clicking it fills in {@code narrowCommand} to search just this logger
-     */
-    final IChatComponent timelineTag(String narrowCommand) {
-        IChatComponent title = getDisplayName();
-        title.getChatStyle()
-            .setColor(EnumChatFormatting.GOLD);
-        IChatComponent hover = EventChat.titledHover(
-            title,
-            getInfoHover(),
-            new ChatComponentTranslation("tempora.command.lookup.header.hover", getDisplayName()));
-
-        IChatComponent tag = new ChatComponentTranslation("tempora.command.lookup.tag", getShortName());
-        tag.getChatStyle()
-            .setColor(EnumChatFormatting.GOLD)
-            .setChatHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, hover))
-            .setChatClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, narrowCommand));
-        return tag;
-    }
-
-    /**
-     * An event's chat line, or a grey placeholder if building it throws (e.g. a bug in another mod's logger). One
-     * broken event only costs its own line not the whole lookup, the server log says which logger and event
-     */
-    public static IChatComponent chatLineOrPlaceholder(GenericEventInfo event) {
-        try {
-            return event.localiseText();
-        } catch (RuntimeException e) {
-            LOG.error(
-                "Could not make the chat line for {} event {}, so it is shown as a placeholder.",
-                event.getLoggerName(),
-                event.eventID,
-                e);
-            IChatComponent placeholder = new ChatComponentTranslation("tempora.command.lookup.event_failed");
-            placeholder.getChatStyle()
-                .setColor(EnumChatFormatting.GRAY)
-                .setItalic(true);
-            return placeholder;
-        }
-    }
-
-    // Lookup results for this logger couldn't be shown because showing them threw
-    final void sendShowFailed(ICommandSender sender, RuntimeException e) {
-        LOG.error("Could not show {}'s lookup results.", getLoggerName(), e);
-        IChatComponent failed = new ChatComponentTranslation("tempora.command.lookup.logger_failed", getDisplayName());
-        failed.getChatStyle()
-            .setColor(EnumChatFormatting.RED);
-        sender.addChatMessage(failed);
-    }
-
-    final void sendQueryFailed(ICommandSender sender, SQLException e) {
-        IChatComponent failed = new ChatComponentTranslation(
-            "tempora.command.lookup.query_failed",
-            getShortName(),
-            e.getMessage());
-        failed.getChatStyle()
-            .setColor(EnumChatFormatting.RED);
-        sender.addChatMessage(failed);
-    }
 
     /** Whether the loggers have started for the current server */
     public static boolean areLoggersStarted() {
@@ -971,13 +681,7 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
         lastFailureAnnounced = now;
 
         LOG.error("{} can't store events: {}", getLoggerName(), failure);
-        IChatComponent message = new ChatComponentTranslation(
-            "tempora.warning.logger_failing",
-            getDisplayName(),
-            failure);
-        message.getChatStyle()
-            .setColor(EnumChatFormatting.RED);
-        PlayerUtils.sendMessageToAuthorisedTemporaUsers(message);
+
     }
 
     private void announceDroppedEvents(long now) {
@@ -986,16 +690,7 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
         lastDropAnnounced = now;
         int dropped = droppedEvents.getAndSet(0);
 
-        IChatComponent alert = new ChatComponentTranslation("tempora.wand.alert");
-        alert.getChatStyle()
-            .setColor(EnumChatFormatting.RED);
-        PlayerUtils.sendMessageToAuthorisedTemporaUsers(
-            EventChat.line(
-                "tempora.warning.events_dropped",
-                alert,
-                getDisplayName(),
-                new ChatComponentNumber(dropped),
-                lastDropReason));
+        LOG.error("{} dropped {} events: {}", getLoggerName(), dropped, lastDropReason);
     }
 
     public int getQueueSize() {
