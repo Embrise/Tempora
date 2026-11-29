@@ -37,6 +37,11 @@ public class PlayerBlockPlaceLogger extends GenericPositionalLogger<PlayerBlockP
     }
 
     @Override
+    protected boolean compactEvents() {
+        return true;
+    }
+
+    @Override
     public @NotNull String getLoggerName() {
         return TemporaEvents.PLAYER_BLOCK_PLACE;
     }

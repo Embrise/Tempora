@@ -34,6 +34,11 @@ public class InventoryLogger extends GenericPositionalLogger<InventoryEventInfo>
     private static boolean logNBT;
 
     @Override
+    protected boolean compactEvents() {
+        return true;
+    }
+
+    @Override
     public @NotNull String getLoggerName() {
         return TemporaEvents.INVENTORY;
     }

@@ -28,6 +28,11 @@ public class PlayerPositionLogger extends GenericPositionalLogger<PlayerPosition
     }
 
     @Override
+    protected boolean compactEvents() {
+        return true;
+    }
+
+    @Override
     public @NotNull String getLoggerName() {
         return TemporaEvents.PLAYER_POSITION;
     }

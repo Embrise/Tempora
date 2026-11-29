@@ -36,6 +36,11 @@ public class ItemPickupDropLogger extends GenericPositionalLogger<ItemPickupDrop
     private static boolean logNBT;
 
     @Override
+    protected boolean compactEvents() {
+        return true;
+    }
+
+    @Override
     public @NotNull String getLoggerName() {
         return TemporaEvents.ITEM_PICKUP_DROP;
     }

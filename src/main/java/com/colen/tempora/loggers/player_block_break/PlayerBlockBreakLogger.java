@@ -34,6 +34,11 @@ public class PlayerBlockBreakLogger extends GenericPositionalLogger<PlayerBlockB
     }
 
     @Override
+    protected boolean compactEvents() {
+        return true;
+    }
+
+    @Override
     public @NotNull String getLoggerName() {
         return TemporaEvents.PLAYER_BLOCK_BREAK;
     }

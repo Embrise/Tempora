@@ -417,6 +417,11 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
         return true;
     }
 
+    /** Store this logger's events in lossless SQLite blocks. Enabled for the six high-volume player logs. */
+    protected boolean compactEvents() {
+        return false;
+    }
+
     public final void genericConfig(@NotNull Configuration config) {
         isEnabledByConfig = config.getBoolean("enabled", getLoggerName(), defaultForEnabled(), "Enables this logger.");
         maxShutdownTimeoutMilliseconds = config.getInt(

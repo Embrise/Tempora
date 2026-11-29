@@ -47,6 +47,8 @@ public class LoggerDatabase {
     private final GenericLogger<?> logger;
     private PreparedStatement addDataInjectionStatement;
     private List<ColumnDef> insertedColumns; // Made on first insert
+    private CompactEvents compact;
+    private int pendingPack;
 
     public LoggerDatabase(GenericLogger<?> logger) {
         this.logger = logger;
@@ -61,13 +63,22 @@ public class LoggerDatabase {
         initDbConnection();
         dbConnection.setAutoCommit(false);
 
-        initTable();
-
-        // Cheap if they already exist, adds any index a newer version of the logger needs
-        createIndexes();
-        logger.createExtraTables(dbConnection);
-
-        dbConnection.commit();
+        try {
+            String table = logger.compactEvents() && CompactEvents.isCompact(dbConnection) ? CompactEvents.RECENT
+                : loggerName;
+            initTable(table);
+            if (table.equals(loggerName)) createIndexes();
+            if (logger.compactEvents()) compact = new CompactEvents(dbConnection, loggerName);
+            logger.createExtraTables(dbConnection);
+            dbConnection.commit();
+        } catch (SQLException | RuntimeException e) {
+            try {
+                dbConnection.rollback();
+            } finally {
+                closeDbConnection();
+            }
+            throw e;
+        }
     }
 
     private void initDbConnection() throws SQLException {
@@ -82,9 +93,14 @@ public class LoggerDatabase {
         // Negative means KiB not pages
         config.setCacheSize(-cacheSizeMegabytes * 1024);
         // Otherwise the -wal file stays the size of the biggest burst ever written (e.g. a table rebuild)
-        config.setJournalSizeLimit(64 * 1024 * 1024);
+        config.setJournalSizeLimit(logger.compactEvents() ? 256 * 1024 : 64 * 1024 * 1024);
 
         dbConnection = DriverManager.getConnection(dbUrl, config.toProperties());
+        if (logger.compactEvents()) {
+            try (Statement st = dbConnection.createStatement()) {
+                st.execute("PRAGMA wal_autocheckpoint=64");
+            }
+        }
     }
 
     private long parseOldestDataCutoff() {
@@ -105,10 +121,11 @@ public class LoggerDatabase {
         dbConnection = null;
         // Belonged to the closed connection, remade for the next world
         addDataInjectionStatement = null;
+        compact = null;
+        pendingPack = 0;
     }
 
-    private void initTable() throws SQLException {
-        String tableName = logger.getLoggerName();
+    private void initTable(String tableName) throws SQLException {
         List<ColumnDef> columns = getAllTableColumns(logger);
 
         try (PreparedStatement stmt = dbConnection.prepareStatement(createTableSQL(tableName, columns))) {
@@ -178,6 +195,8 @@ public class LoggerDatabase {
             .map(col -> col.name + " (" + existingColumnTypes.get(col.name) + " -> " + col.type + ")")
             .collect(Collectors.toList());
         if (!drifted.isEmpty()) {
+            if (CompactEvents.RECENT.equals(tableName))
+                throw new SQLException("Compact log requires a schema migration");
             rebuildTable(columns, existingColumnTypes.keySet(), drifted);
         }
     }
@@ -250,21 +269,23 @@ public class LoggerDatabase {
     // Run by the worker between writes so it never holds up the server. SQLite reuses the freed space, so the file
     // stops growing once it holds oldestDataCutoff's worth
     boolean pruneOldData() {
-        String tableName = logger.getLoggerName();
+        String tableName = compact == null ? logger.getLoggerName() : CompactEvents.RECENT;
         String sql = "DELETE FROM " + tableName
             + " WHERE eventID IN (SELECT eventID FROM "
             + tableName
             + " WHERE timestamp < ? ORDER BY timestamp LIMIT ?)";
 
         try (PreparedStatement ps = dbConnection.prepareStatement(sql)) {
-            ps.setLong(1, System.currentTimeMillis() - oldestDataMilliseconds);
+            long cutoff = System.currentTimeMillis() - oldestDataMilliseconds;
+            ps.setLong(1, cutoff);
             ps.setInt(2, PRUNE_BATCH_SIZE);
 
             int deleted = ps.executeUpdate();
             // Whatever only the deleted events pointed at. Only if something got deleted since it checks every row
             if (deleted > 0) logger.pruneExtras(dbConnection);
+            boolean more = compact != null && (compact.pruneBlock(dbConnection, cutoff) || compact.pack(dbConnection));
             dbConnection.commit();
-            return deleted == PRUNE_BATCH_SIZE;
+            return more || deleted == PRUNE_BATCH_SIZE;
         } catch (SQLException | RuntimeException e) {
             // Caught here, RuntimeExceptions too (e.g. a logger's pruneExtras), so the worker carries on. Rolled back
             // either way so a half done prune doesn't get committed with the next batch
@@ -293,6 +314,7 @@ public class LoggerDatabase {
 
             Connection conn = DriverManager.getConnection(dbUrl, config.toProperties());
             conn.setReadOnly(true);
+            if (logger.compactEvents()) CompactEvents.readers(conn);
 
             // Longer timeout, helps avoid busy errors
             try (Statement st = conn.createStatement()) {
@@ -460,6 +482,16 @@ public class LoggerDatabase {
             .map(c -> "?")
             .collect(Collectors.joining(", "));
 
+        if (compact != null) {
+            return "INSERT INTO " + CompactEvents.RECENT
+                + " (eventID,"
+                + columnList
+                + ") VALUES ("
+                + CompactEvents.nextID()
+                + ","
+                + placeholders
+                + ")";
+        }
         return "INSERT INTO " + logger.getLoggerName() + " (" + columnList + ") VALUES (" + placeholders + ")";
     }
 
@@ -559,6 +591,25 @@ public class LoggerDatabase {
                 afterCommit.run();
             } catch (RuntimeException e) {
                 LOG.error("{} stored a batch, but failed to note what it wrote.", logger.getLoggerName(), e);
+            }
+        }
+        if (compact != null) {
+            pendingPack += eventInfoQueue.size();
+            if (pendingPack >= CompactEvents.ROWS) {
+                int groups = pendingPack / CompactEvents.ROWS;
+                pendingPack %= CompactEvents.ROWS;
+                try {
+                    for (int i = 0; i < groups && compact.pack(dbConnection); i++) dbConnection.commit();
+                    dbConnection.commit();
+                } catch (SQLException | RuntimeException failure) {
+                    // Inserts already committed. Leave these rows readable and retry packing on the next pass.
+                    LOG.error("Could not compress committed events in {}.", logger.getLoggerName(), failure);
+                    try {
+                        dbConnection.rollback();
+                    } catch (SQLException rollbackFailure) {
+                        LOG.error("Could not roll back compression.", rollbackFailure);
+                    }
+                }
             }
         }
     }

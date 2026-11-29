@@ -66,6 +66,64 @@ public class DatabaseTests {
 
     // Migration
 
+    @GameTest
+    public static void compactEventsSurviveRestartAndKeepIDs(GameTestHelper helper) throws Exception {
+        MigrationTestLogger logger = new MigrationTestLogger() {
+
+            @Override
+            protected boolean compactEvents() {
+                return true;
+            }
+
+            @Override
+            public @NotNull String getLoggerName() {
+                return "TemporaTestCompactLogger";
+            }
+        };
+        String table = logger.getLoggerName();
+        deleteDatabaseFiles(table);
+        helper.afterTest(() -> deleteDatabaseFiles(table));
+        LoggerDatabase database = logger.getDatabaseManager();
+        database.genericConfig(throwawayConfig(helper));
+        database.initialiseDatabase();
+        try {
+            List<MigrationTestEvent> events = new ArrayList<>();
+            for (int i = 0; i < 512; i++) {
+                MigrationTestEvent event = new MigrationTestEvent();
+                event.count = i;
+                event.x = Math.nextUp(0.1);
+                event.note = i == 0 ? "314" : "before\u0000after";
+                events.add(event);
+            }
+            database.insertBatch(events);
+            try (Statement st = database.getDBConn()
+                .createStatement()) {
+                helper.assertEquals(1, count(st, "TemporaBlocksV1", "1=1"), "sealed block");
+                helper.assertEquals(0, count(st, "TemporaRecent", "1=1"), "all rows packed");
+            }
+        } finally {
+            database.shutdownDatabase();
+        }
+        database.initialiseDatabase();
+        try {
+            database.insertBatch(Collections.singletonList(new MigrationTestEvent()));
+            try (Connection read = database.getReadOnlyConnection(); Statement st = read.createStatement()) {
+                helper.assertEquals(1, count(st, table, "eventID=513"), "next id after restart");
+                helper.assertEquals(1, count(st, table, "note=314"), "text affinity with a numeric SQL filter");
+                helper.assertEquals(
+                    511,
+                    count(
+                        st,
+                        table,
+                        "eventID=count+1 AND hex(note)='6265666F7265006166746572' AND x=" + Math.nextUp(0.1)),
+                    "complete packed events");
+            }
+        } finally {
+            database.shutdownDatabase();
+        }
+        helper.succeed();
+    }
+
     // A db written by an older version of a logger opens without losing anything. Renamed columns keep their data, new
     // columns get their default, and a column that changed type (eventID was TEXT before it became the rowid) rebuilds
     // the table with fresh ids in time order. Events written after get ids too, which they didn't while eventID was

@@ -27,6 +27,11 @@ public class ItemUseLogger extends GenericPositionalLogger<ItemUseEventInfo> {
     }
 
     @Override
+    protected boolean compactEvents() {
+        return true;
+    }
+
+    @Override
     public @NotNull String getLoggerName() {
         return TemporaEvents.ITEM_USE;
     }
