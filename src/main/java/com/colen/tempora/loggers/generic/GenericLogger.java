@@ -14,6 +14,8 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.config.Configuration;
 
@@ -59,6 +61,7 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
     private volatile boolean pruneRequested;
 
     private static volatile boolean loggersStarted;
+    private static volatile boolean worldSavingOff;
 
     // Why this logger can't store events right now, null if it can. Set by the worker, announceFailures reports
     // failures to the server log
@@ -342,6 +345,7 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
         List<EventInfo> buffer = new ArrayList<>(MAX_EVENTS_PER_BATCH);
         // Due straight away so a server that was down a while catches up on old data first
         long nextPruneTime = 0;
+        boolean wasSavingOff = false;
         Exception death = null;
 
         try {
@@ -350,7 +354,8 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
                     pruneRequested = false;
                     nextPruneTime = 0;
                 }
-                boolean pruneDue = System.currentTimeMillis() >= nextPruneTime;
+                // Pruning and repacking old rows would grow the WAL while a backup is running.
+                boolean pruneDue = !worldSavingOff && System.currentTimeMillis() >= nextPruneTime;
                 // Don't wait for events while there's old data to prune or when shutting down
                 long pollTimeout = pruneDue || shuttingDownDatabaseThread ? 0 : QUEUE_POLL_TIMEOUT_MILLISECONDS;
 
@@ -358,12 +363,20 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
                 try {
                     event = concurrentEventQueue.poll(pollTimeout, TimeUnit.MILLISECONDS);
                 } catch (InterruptedException e) {
-                    // Shutdown wakes the thread this way, whatever's still queued is written below
+                    // Shutdown and changes to world saving wake the worker here.
                     event = null;
                 }
 
                 if (event != null) buffer.add(event);
                 concurrentEventQueue.drainTo(buffer, MAX_EVENTS_PER_BATCH - buffer.size());
+
+                // Check after poll so the first batch after /save-off already uses the new policy.
+                boolean savingOff = worldSavingOff && !shuttingDownDatabaseThread;
+                databaseManager.updateCheckpoints(savingOff);
+                if (savingOff != wasSavingOff) {
+                    PlayerIDs.updateCheckpoints();
+                    wasSavingOff = savingOff;
+                }
 
                 if (!buffer.isEmpty()) {
                     writeBatch(buffer);
@@ -372,7 +385,7 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
                 }
 
                 // One batch of old data at a time between writes until it's all gone
-                if (pruneDue && !shuttingDownDatabaseThread) {
+                if (pruneDue && !worldSavingOff && !shuttingDownDatabaseThread) {
                     // Never throws, so a bad prune doesn't kill the worker, it just tries again next time
                     boolean morePending = databaseManager.pruneOldData();
                     nextPruneTime = morePending ? 0 : System.currentTimeMillis() + PRUNE_INTERVAL_MILLISECONDS;
@@ -513,9 +526,23 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
         return !started;
     }
 
-    // Lookups
+    static boolean isWorldSavingOff() {
+        return worldSavingOff;
+    }
 
-    // Draws found events in the world for the sender, if this kind has anything to draw. Server thread
+    // /save-off and backup mods set levelSaving on the overworld. Only signal workers on the server thread.
+    public static void checkWorldSaving() {
+        if (!loggersStarted) return;
+        WorldServer overworld = DimensionManager.getWorld(0);
+        boolean off = overworld != null && overworld.levelSaving;
+        if (off == worldSavingOff) return;
+
+        worldSavingOff = off;
+        for (GenericLogger<?> logger : TemporaLoggerManager.getLoggerList()) {
+            if (logger.started) logger.queueWorkerThread.interrupt();
+        }
+        LOG.info("World saving changed. {} SQLite auto-checkpoints.", off ? "Pausing" : "Resuming");
+    }
 
     /** Whether the loggers have started for the current server */
     public static boolean areLoggersStarted() {
@@ -563,6 +590,7 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
     }
 
     public static void onServerClose() {
+        worldSavingOff = false;
         List<GenericLogger<?>> startedLoggers = new ArrayList<>();
         for (GenericLogger<?> logger : TemporaLoggerManager.getLoggerList()) {
             if (logger.started) startedLoggers.add(logger);

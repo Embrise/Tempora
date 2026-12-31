@@ -44,6 +44,7 @@ public class LoggerDatabase {
     private int cacheSizeMegabytes;
 
     private Connection dbConnection;
+    private WalCheckpoints checkpoints;
     private final GenericLogger<?> logger;
     private PreparedStatement addDataInjectionStatement;
     private List<ColumnDef> insertedColumns; // Made on first insert
@@ -101,6 +102,12 @@ public class LoggerDatabase {
                 st.execute("PRAGMA wal_autocheckpoint=64");
             }
         }
+        checkpoints = new WalCheckpoints(dbConnection, logger.getLoggerName());
+    }
+
+    /** Apply the world saving state on this database's writer thread, between batches. */
+    public void updateCheckpoints(boolean savingOff) {
+        checkpoints.update(savingOff);
     }
 
     private long parseOldestDataCutoff() {
@@ -119,6 +126,7 @@ public class LoggerDatabase {
     public void closeDbConnection() throws SQLException {
         dbConnection.close();
         dbConnection = null;
+        checkpoints = null;
         // Belonged to the closed connection, remade for the next world
         addDataInjectionStatement = null;
         compact = null;

@@ -95,12 +95,18 @@ public class DatabaseTests {
                 event.note = i == 0 ? "314" : "before\u0000after";
                 events.add(event);
             }
+            // Exercise a backup on this test database without toggling world saving for other tests.
+            database.updateCheckpoints(true);
             database.insertBatch(events);
-            try (Statement st = database.getDBConn()
-                .createStatement()) {
+            database.updateCheckpoints(true);
+            helper.assertEquals(0, checkpointPages(database), "checkpoints stay paused during packing");
+            try (Connection read = database.getReadOnlyConnection(); Statement st = read.createStatement()) {
                 helper.assertEquals(1, count(st, "TemporaBlocksV1", "1=1"), "sealed block");
                 helper.assertEquals(0, count(st, "TemporaRecent", "1=1"), "all rows packed");
+                helper.assertEquals(512, count(st, table, "1=1"), "events visible during backup");
             }
+            database.updateCheckpoints(false);
+            helper.assertEquals(64, checkpointPages(database), "compact checkpoint interval restored");
         } finally {
             database.shutdownDatabase();
         }
@@ -122,6 +128,14 @@ public class DatabaseTests {
             database.shutdownDatabase();
         }
         helper.succeed();
+    }
+
+    private static int checkpointPages(LoggerDatabase database) throws SQLException {
+        Connection writer = database.getDBConn();
+        try (Statement st = writer.createStatement(); ResultSet rs = st.executeQuery("PRAGMA wal_autocheckpoint")) {
+            if (!rs.next()) throw new SQLException("No auto-checkpoint threshold");
+            return rs.getInt(1);
+        }
     }
 
     // A db written by an older version of a logger opens without losing anything. Renamed columns keep their data, new

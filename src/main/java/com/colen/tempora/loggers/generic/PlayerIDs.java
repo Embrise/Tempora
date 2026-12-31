@@ -40,6 +40,7 @@ public final class PlayerIDs {
 
     // Open while a server runs. Written under the class lock since every logger's worker can store new players
     private static Connection connection;
+    private static WalCheckpoints checkpoints;
     private static PreparedStatement insert;
     private static int nextID;
 
@@ -53,6 +54,7 @@ public final class PlayerIDs {
         config.setJournalMode(SQLiteConfig.JournalMode.WAL);
         config.setSynchronous(SQLiteConfig.SynchronousMode.NORMAL);
         connection = DriverManager.getConnection(jdbcUrl(TABLE + ".db"), config.toProperties());
+        checkpoints = new WalCheckpoints(connection, TABLE);
 
         try (Statement st = connection.createStatement()) {
             st.execute("CREATE TABLE IF NOT EXISTS " + TABLE + " (id INTEGER PRIMARY KEY, uuid TEXT NOT NULL UNIQUE)");
@@ -87,9 +89,15 @@ public final class PlayerIDs {
             LOG.error("Could not close {}.db.", TABLE, e);
         }
         connection = null;
+        checkpoints = null;
         insert = null;
         IDS.clear();
         UUIDS.clear();
+    }
+
+    // All workers share this connection. Read the current flag under the same lock that serializes inserts.
+    static synchronized void updateCheckpoints() {
+        if (checkpoints != null) checkpoints.update(GenericLogger.isWorldSavingOff());
     }
 
     // Number to store for a player's UUID. New players get written to Players.db before this returns, so an event never
@@ -107,6 +115,7 @@ public final class PlayerIDs {
         if (stored != null) return stored;
         if (insert == null) throw new SQLException(TABLE + ".db is not open, so no player can be stored.");
 
+        updateCheckpoints();
         int id = nextID;
         insert.setInt(1, id);
         insert.setString(2, key);

@@ -12,6 +12,7 @@ public class ServerTickHandler {
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
 
+        GenericLogger.checkWorldSaving();
         TemporaEvents.blockChangeLogger.onTickEnd();
         GenericLogger.announceFailures();
     }
