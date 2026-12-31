@@ -1,8 +1,16 @@
-# Tempora — server-side audit fork
+# Tempora — Embrise server-side audit fork
 
 This fork of [GTNH Tempora](https://github.com/GTNewHorizons/Tempora) records server events in SQLite for external investigation. Install the jar **only on the server**; players use an ordinary matching GTNH client without Tempora.
 
-## Phase 1
+## 1.0.5-Embrise
+
+This fork tracks its own release numbers. It started from GTNH Tempora 1.0.3 and includes selected fixes through [upstream 1.1.3](https://github.com/GTNewHorizons/Tempora/tree/1.1.3). The mod ID, configuration paths and SQLite formats are unchanged.
+
+- Forge item-use handlers ignore fake players, including OpenComputers inventory permission checks. Explicit calls to `TemporaApi.logItemUse` still work.
+- The optional TPS logger counts ticks per elapsed second so freezes affect the reported rate. The optional block-change logger skips Java reflection frames when grouping stack traces.
+- During `/save-off`, SQLite writers keep recording events in their write-ahead logs (WAL). See the backup notes below.
+
+## Collection defaults
 
 The 17 collectors keep their SQL query names, player-ID mapping, background writes, retention and saved region rules. New configs enable only the ten player behavior/item-flow collectors: achievements, commands, inventory transfers, pickups/drops, item use, player block breaks/placements, connections, deaths and positions. Mob position/spawn/death, explosions, generic block changes, TPS and weather default to disabled. Existing configs retain their explicit enabled values; set these seven categories to `B:enabled=false` when upgrading to this profile. Client rendering, history ghosts, custom chat/click actions, packets, wand, custom blocks, and all `/tempora` commands are removed. Failures and dropped-event warnings go to the server log.
 
@@ -21,9 +29,17 @@ Old wand/rendering/debug blocks are no longer registered. Back up worlds contain
 
 Files are under `<world>/tempora/databases/`, one `.db` per logger plus `Players.db`. A column called `playerUUID` actually stores a numeric ID referencing `Players(id, uuid)`; join that table to recover the UUID. Item IDs are numeric IDs from that world/pack. Preserve the world's registry mapping when interpreting historic records.
 
-Open SQLite with a read-only connection. For a consistent offline copy, stop the server first or use SQLite's backup API; copying only a live `.db` can omit pending WAL data. SQL queries may briefly lag because writes are queued.
+Open SQLite with a read-only connection. SQL queries may briefly lag because writes are queued.
 
-Example: open `ItemPickupDropLogger.db`, then attach `Players.db` from the same directory (adjust the path to your tool):
+### Backups
+
+When the overworld stops saving, each writer, including `Players.db`, pauses automatic checkpoints and tries to flush existing WAL data without waiting for readers. Pruning waits until saving resumes. Each connection restores its original checkpoint interval, including 64 pages for compact logs. A WAL reaching 2 GiB re-enables checkpoints for that database even if saving is still off.
+
+Workers switch asynchronously. This reduces changes to the main files during backups but cannot guarantee a single snapshot across all databases. A live `.db` file alone can omit recent events. Use SQLite's backup API for an individual live database. For a consistent set, stop the server and back up the world and configuration together.
+
+### Example query
+
+Open `ItemPickupDropLogger.db`, then attach `Players.db` from the same directory. Adjust the path for your SQL client.
 
 ```sql
 ATTACH DATABASE 'Players.db' AS player_map;
@@ -57,6 +73,8 @@ python tools/query_logs.py World/tempora/databases/InventoryLogger.db --export I
 Export rebuilds ordinary rows and indexes and checks database integrity. Keep `Players.db` alongside exported event files. Allow space for the expanded copy. Back up the world before upgrading. On first opening an existing logger, the mod makes its original table the write table and packs the backlog in batches. SQLite reuses freed pages for subsequent writes. To shrink an already large file on disk, run `VACUUM` after packing, with the server stopped and using a connection with the reader functions.
 
 ## Build and regression tests
+
+Release tags end in `-Embrise`, for example `1.0.5-Embrise`. GTNHGradle uses the tag for the jar filename and the version reported by Forge. To build a candidate before tagging, set the `VERSION` environment variable for that build.
 
 Use the checked-in Gradle wrapper: `gradlew.bat build`. The full runtime jar is in `build/libs`. `build` compiles the game tests but does not execute them. Collection/database game tests require Horizon-QA and a running Minecraft server. The repository's `runFullPackServerTests` task uses a **daily pack** by default; for GTNH 2.9.0 stable, use an already installed stable test server, the Horizon-QA release jar, and a separate test world with `-Dhorizonqa.mode=ci -Dhorizonqa.tests=tempora`.
 
