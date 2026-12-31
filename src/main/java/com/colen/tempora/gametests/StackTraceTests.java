@@ -1,6 +1,11 @@
 package com.colen.tempora.gametests;
 
+import static com.colen.tempora.gametests.TestSupport.eventsNear;
+import static com.colen.tempora.gametests.TestSupport.region;
+import static com.gtnewhorizons.horizonqa.api.TestPos.at;
+
 import java.io.File;
+import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -8,17 +13,22 @@ import java.sql.Statement;
 import java.util.Collections;
 import java.util.List;
 
+import net.minecraft.init.Blocks;
 import net.minecraftforge.common.config.Configuration;
 
 import org.jetbrains.annotations.NotNull;
 
 import com.colen.tempora.Tempora;
+import com.colen.tempora.TemporaEvents;
 import com.colen.tempora.loggers.block_change.BlockChangeEventInfo;
 import com.colen.tempora.loggers.block_change.BlockChangeLogger;
 import com.colen.tempora.loggers.generic.GenericEventInfo;
 import com.colen.tempora.loggers.generic.LoggerDatabase;
+import com.colen.tempora.loggers.generic.PositionalEventInfo;
+import com.colen.tempora.regions.LogRule;
 import com.colen.tempora.utils.DatabaseUtils;
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
+import com.gtnewhorizons.horizonqa.api.TestPos;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 
@@ -27,6 +37,58 @@ import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 // it on click
 @GameTestHolder(Tempora.MODID)
 public class StackTraceTests {
+
+    // Java swaps how a method gets called by reflection after about 15 calls, for a class it numbers differently every
+    // run. Block changes made that way (e.g. AE2's network events) still have to share a trace
+    @GameTest(timeoutTicks = 200)
+    public static void reflectiveCallsShareATrace(GameTestHelper helper) throws Exception {
+        BlockChangeLogger logger = TemporaEvents.blockChangeLogger;
+        helper.assumeTrue(logger.isEnabledByConfig(), "enable block change logging for this test");
+        TestPos centre = helper.absolute(at(2, 1, 2));
+        Method place = StackTraceTests.class.getMethod("placeGold", GameTestHelper.class, TestPos.class);
+        Probe<List<PositionalEventInfo>> stored = new Probe<>(helper, "reflectiveCallsShareATrace");
+
+        helper.startSequence()
+            .thenExecute("change a block on the first and the last of many calls", () -> {
+                region(helper, "test_reflection", at(1, 1, 2), at(3, 1, 2), TemporaEvents.BLOCK_CHANGE, LogRule.ON);
+                int calls = 50;
+                for (int call = 1; call <= calls; call++) {
+                    // The ones in between go outside the region
+                    TestPos pos = call == 1 ? at(1, 1, 2) : call == calls ? at(3, 1, 2) : at(2, 3, 2);
+                    try {
+                        place.invoke(null, helper, pos);
+                    } catch (ReflectiveOperationException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            })
+            .thenWaitUntil(
+                "both changes are stored",
+                100,
+                () -> helper.assertEquals(
+                    2L,
+                    stored.poll(() -> eventsNear(helper, logger, centre, 1))
+                        .size(),
+                    "events"))
+            .thenExecute("they share a trace that still names the caller", () -> {
+                BlockChangeEventInfo first = (BlockChangeEventInfo) stored.latest()
+                    .get(0);
+                BlockChangeEventInfo last = (BlockChangeEventInfo) stored.latest()
+                    .get(1);
+                helper.assertEquals(first.getStackTrace(), last.getStackTrace(), "the same trace");
+                helper.assertEquals(first.stackTraceID, last.stackTraceID, "the same ID");
+                helper.assertTrue(
+                    first.getStackTrace()
+                        .contains("StackTraceTests#placeGold"),
+                    "the trace lost the method that was called");
+            })
+            .thenSucceed();
+    }
+
+    // Public for the reflection above
+    public static void placeGold(GameTestHelper helper, TestPos pos) {
+        helper.setBlock(pos, Blocks.gold_block);
+    }
 
     // Traces get read from the db so a restart loses nothing, a new logger on the same db (like after a restart) reads
     // the trace back. Once no event points at it pruning deletes it
