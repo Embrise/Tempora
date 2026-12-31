@@ -21,10 +21,12 @@ This phase does **not** add NEI/creative item-generation auditing, automatic che
 
 1. Stop the test server, back up its world and `config/tempora`, then replace the old Tempora jar in `mods` with the built runtime jar (not `-dev` or `-sources`). Remove Tempora from the test client.
 2. Set `B:enabled=true` in the `general` section of `config/tempora/tempora.cfg` and restart. The shipped default remains off outside development/CI.
-3. Collection settings remain in `positional_loggers.cfg` and `global_loggers.cfg`. Existing `client.cfg` and `commands.cfg` are ignored. Retention remains configurable per logger (default four months).
+3. Set retention per logger in `positional_loggers.cfg` and `global_loggers.cfg`. The default is **480 days** (`S:oldestDataCutoff=480days`). Existing `client.cfg` and `commands.cfg` are ignored.
 4. Existing `<world>/tempora/regions.dat` rules are still loaded. There is no in-game region editor. Preserve this file when migrating; no rules means each logger uses its own `logByDefault` setting.
 
-Old wand/rendering/debug blocks are no longer registered. Back up worlds containing them before migration; the game may report missing registry entries. Do not approve unrelated missing entries automatically.
+On first load, Tempora updates the old `4months` value in unversioned logger files to `480days`. Other durations are preserved. To keep the old 120-day limit, set `120days` before upgrading. Later edits, including `4months`, persist across restarts. Extending retention cannot restore deleted events.
+
+Old wand/rendering/debug blocks are no longer registered. Back up worlds containing them before migration. The game may report missing registry entries. Do not approve unrelated missing entries automatically.
 
 ## Database access
 

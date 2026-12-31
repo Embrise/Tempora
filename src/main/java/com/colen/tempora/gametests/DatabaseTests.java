@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import net.minecraft.block.Block;
@@ -30,6 +31,7 @@ import org.jetbrains.annotations.NotNull;
 
 import com.colen.tempora.Tempora;
 import com.colen.tempora.TemporaEvents;
+import com.colen.tempora.config.Config;
 import com.colen.tempora.enums.LoggerEventType;
 import com.colen.tempora.loggers.entity_position.EntityPositionEventInfo;
 import com.colen.tempora.loggers.entity_position.EntityPositionLogger;
@@ -151,9 +153,6 @@ public class DatabaseTests {
         helper.afterTest(() -> deleteDatabaseFiles(table));
         LoggerDatabase database = compactLogger(table).getDatabaseManager();
         database.genericConfig(throwawayConfig(helper));
-        // Run the worker's maintenance pass on this unregistered logger only.
-        Method prune = LoggerDatabase.class.getDeclaredMethod("pruneOldData");
-        prune.setAccessible(true);
         MigrationTestEvent event = new MigrationTestEvent();
         event.timestamp = System.currentTimeMillis();
         event.note = "kept";
@@ -168,7 +167,7 @@ public class DatabaseTests {
                 conn.commit();
                 st.execute("DELETE FROM padding");
                 conn.commit();
-                prune.invoke(database);
+                prune(database);
                 helper.assertEquals(1, count(st, "pragma_freelist_count", "freelist_count > 0"), "small gap kept");
 
                 st.execute("INSERT INTO padding VALUES (zeroblob(17 * 1024 * 1024))");
@@ -178,14 +177,14 @@ public class DatabaseTests {
                 try (Connection read = database.getReadOnlyConnection(); Statement snapshot = read.createStatement()) {
                     read.setAutoCommit(false);
                     helper.assertEquals(1, count(snapshot, "TemporaBlocksV1", "1=1"), "reader holds a snapshot");
-                    prune.invoke(database);
+                    prune(database);
                     helper.assertEquals(
                         1,
                         count(st, "pragma_freelist_count", "freelist_count > 0"),
                         "reader defers rebuild");
                     read.rollback();
                 }
-                prune.invoke(database);
+                prune(database);
                 helper.assertEquals(1, count(st, "pragma_freelist_count", "freelist_count = 0"), "large gap reclaimed");
                 helper.assertEquals(1, count(st, "TemporaBlocksV1", "1=1"), "packed events kept");
                 helper.assertEquals(1, count(st, "TemporaRecent", "eventID=513"), "unpacked event kept");
@@ -555,6 +554,65 @@ public class DatabaseTests {
     }
 
     // Pruning
+
+    // Run the worker's maintenance pass on an unregistered test logger only.
+    private static void prune(LoggerDatabase database) throws Exception {
+        Method prune = LoggerDatabase.class.getDeclaredMethod("pruneOldData");
+        prune.setAccessible(true);
+        prune.invoke(database);
+    }
+
+    @GameTest
+    public static void oldRetentionDefaultUpgradesOnce(GameTestHelper helper) {
+        Configuration old = throwawayConfig(helper);
+        String key = "oldestDataCutoff";
+        old.get("original", key, "4months");
+        old.get("custom", key, "120days");
+        old.save();
+
+        Configuration upgraded = Config.loadLoggerConfig(old.getConfigFile());
+        helper.assertEquals("480days", upgraded.getString(key, "original", "", ""), "old default upgraded");
+        helper.assertEquals("120days", upgraded.getString(key, "custom", "", ""), "explicit duration kept");
+        upgraded.get("original", key, "")
+            .set("4months");
+        upgraded.save();
+
+        Configuration reloaded = Config.loadLoggerConfig(old.getConfigFile());
+        helper.assertEquals("4months", reloaded.getString(key, "original", "", ""), "later user edit kept");
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void defaultRetentionAppliesToPackedAndRecentEvents(GameTestHelper helper) throws Exception {
+        String table = "TemporaTestRetention";
+        deleteDatabaseFiles(table);
+        helper.afterTest(() -> deleteDatabaseFiles(table));
+        LoggerDatabase database = compactLogger(table).getDatabaseManager();
+        database.genericConfig(throwawayConfig(helper));
+        database.initialiseDatabase();
+        try {
+            helper.assertEquals(TimeUnit.DAYS.toMillis(480), database.getOldestDataMilliseconds(), "retention");
+            long now = System.currentTimeMillis();
+            List<MigrationTestEvent> events = new ArrayList<>();
+            // One packed block and two recent rows, each containing both ages.
+            for (int i = 0; i < 514; i++) {
+                MigrationTestEvent event = new MigrationTestEvent();
+                event.timestamp = now - TimeUnit.DAYS.toMillis(i % 2 == 0 ? 479 : 481);
+                events.add(event);
+            }
+            database.insertBatch(events);
+            try (Statement st = database.getDBConn()
+                .createStatement()) {
+                helper.assertEquals(1, count(st, "TemporaBlocksV1", "1=1"), "packed block");
+                prune(database);
+                helper.assertEquals(257, count(st, table, "eventID % 2 = 1"), "479-day-old events kept");
+                helper.assertEquals(0, count(st, table, "eventID % 2 = 0"), "481-day-old events pruned");
+            }
+        } finally {
+            database.shutdownDatabase();
+        }
+        helper.succeed();
+    }
 
     // Events older than the logger's oldestDataCutoff get deleted, newer ones kept
     @GameTest(timeoutTicks = 300)

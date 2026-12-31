@@ -3,9 +3,11 @@ package com.colen.tempora.config;
 import java.io.File;
 
 import net.minecraftforge.common.config.Configuration;
+import net.minecraftforge.common.config.Property;
 
 import com.colen.tempora.loggers.generic.GenericGlobalLogger;
 import com.colen.tempora.loggers.generic.GenericLogger;
+import com.colen.tempora.loggers.generic.LoggerDatabase;
 import com.colen.tempora.utils.GenericUtils;
 
 // All our config files live in config/tempora/
@@ -25,6 +27,7 @@ public class Config {
 
     private static final String POSITIONAL_LOGGERS_FILE = "positional_loggers.cfg";
     private static final String GLOBAL_LOGGERS_FILE = "global_loggers.cfg";
+    private static final String LOGGER_CONFIG_VERSION = "1";
 
     private static Configuration positionalLoggersConfig;
     private static Configuration globalLoggersConfig;
@@ -32,8 +35,24 @@ public class Config {
     public static void load(File forgeConfigDirectory) {
         File directory = new File(forgeConfigDirectory, DIRECTORY);
         loadEnabled(new Configuration(new File(directory, "tempora.cfg")));
-        positionalLoggersConfig = new Configuration(new File(directory, POSITIONAL_LOGGERS_FILE));
-        globalLoggersConfig = new Configuration(new File(directory, GLOBAL_LOGGERS_FILE));
+        positionalLoggersConfig = loadLoggerConfig(new File(directory, POSITIONAL_LOGGERS_FILE));
+        globalLoggersConfig = loadLoggerConfig(new File(directory, GLOBAL_LOGGERS_FILE));
+    }
+
+    /** Read a single logger file without replacing the running server's configuration. */
+    public static Configuration loadLoggerConfig(File file) {
+        Configuration config = new Configuration(file, LOGGER_CONFIG_VERSION);
+        // Forge wrote the old default into every logger section. Migrate it once, so a later choice of 4months sticks.
+        if (config.getLoadedConfigVersion() == null) {
+            for (String category : config.getCategoryNames()) {
+                Property cutoff = config.getCategory(category)
+                    .get("oldestDataCutoff");
+                if (cutoff != null && "4months".equals(cutoff.getString())) {
+                    cutoff.set(LoggerDatabase.OLDEST_DATA_DEFAULT);
+                }
+            }
+        }
+        return config;
     }
 
     private static void loadEnabled(Configuration configuration) {
@@ -62,9 +81,13 @@ public class Config {
         return logger instanceof GenericGlobalLogger ? GLOBAL_LOGGERS_FILE : POSITIONAL_LOGGERS_FILE;
     }
 
-    // Saves both logger files if anything changed, e.g. a new logger's defaults
+    // Mark even fully customized files as migrated, after all loggers have supplied their comments.
     public static void saveLoggerConfigs() {
-        if (positionalLoggersConfig.hasChanged()) positionalLoggersConfig.save();
-        if (globalLoggersConfig.hasChanged()) globalLoggersConfig.save();
+        saveLoggerConfig(positionalLoggersConfig);
+        saveLoggerConfig(globalLoggersConfig);
+    }
+
+    private static void saveLoggerConfig(Configuration config) {
+        if (config.hasChanged() || config.getLoadedConfigVersion() == null) config.save();
     }
 }

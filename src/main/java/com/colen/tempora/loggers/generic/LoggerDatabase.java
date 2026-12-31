@@ -35,7 +35,7 @@ import com.colen.tempora.utils.TimeUtils;
 
 public class LoggerDatabase {
 
-    private static final String OLDEST_DATA_DEFAULT = "4months";
+    public static final String OLDEST_DATA_DEFAULT = "480days";
     private static final int CACHE_SIZE_MEGABYTES_DEFAULT = 16;
 
     // Old events get deleted this many at a time so pruning never holds up writes for long
