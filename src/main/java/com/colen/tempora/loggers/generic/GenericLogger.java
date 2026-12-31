@@ -22,6 +22,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.colen.tempora.TemporaLoggerManager;
 import com.colen.tempora.enums.LoggerEventType;
+import com.colen.tempora.events.ServerTickHandler;
 import com.colen.tempora.loggers.generic.column.ColumnDef;
 import com.colen.tempora.loggers.generic.column.ColumnType;
 import com.colen.tempora.utils.TextFilter;
@@ -701,5 +702,11 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
     public int getQueueSize() {
         // Null until the logger starts
         return concurrentEventQueue == null ? 0 : concurrentEventQueue.size();
+    }
+
+    // Let a few events queue during a rebuild, but leave ample headroom before producers would have to wait.
+    final boolean shouldPauseReclaim() {
+        return shuttingDownDatabaseThread || ServerTickHandler.isSavingPaused()
+            || getQueueSize() > maxEventsInQueueBeforeServerFreeze / 4;
     }
 }

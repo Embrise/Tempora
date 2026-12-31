@@ -23,8 +23,10 @@ import net.minecraftforge.common.config.Configuration;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.sqlite.ProgressHandler;
 import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteErrorCode;
+import org.sqlite.SQLiteOpenMode;
 
 import com.colen.tempora.Tempora;
 import com.colen.tempora.loggers.generic.column.ColumnDef;
@@ -266,8 +268,7 @@ public class LoggerDatabase {
     }
 
     // Deletes up to PRUNE_BATCH_SIZE of the oldest events past oldestDataCutoff, returns whether there might be more.
-    // Run by the worker between writes so it never holds up the server. SQLite reuses the freed space, so the file
-    // stops growing once it holds oldestDataCutoff's worth
+    // Run by the worker between writes. Finish the backlog before considering a file rebuild.
     boolean pruneOldData() {
         String tableName = compact == null ? logger.getLoggerName() : CompactEvents.RECENT;
         String sql = "DELETE FROM " + tableName
@@ -285,7 +286,7 @@ public class LoggerDatabase {
             if (deleted > 0) logger.pruneExtras(dbConnection);
             boolean more = compact != null && (compact.pruneBlock(dbConnection, cutoff) || compact.pack(dbConnection));
             dbConnection.commit();
-            return more || deleted == PRUNE_BATCH_SIZE;
+            if (more || deleted == PRUNE_BATCH_SIZE) return true;
         } catch (SQLException | RuntimeException e) {
             // Caught here, RuntimeExceptions too (e.g. a logger's pruneExtras), so the worker carries on. Rolled back
             // either way so a half done prune doesn't get committed with the next batch
@@ -296,6 +297,45 @@ public class LoggerDatabase {
                 LOG.error("Failed to roll back {} after a failed prune.", tableName, rollbackFailure);
             }
             return false;
+        }
+        if (compact != null && logger.getQueueSize() == 0 && !logger.shouldPauseReclaim()) {
+            try {
+                reclaimSpace();
+            } catch (SQLException | RuntimeException e) {
+                if (!logger.shouldPauseReclaim()) {
+                    LOG.warn(
+                        "Could not reclaim space in {}.db, will retry during maintenance.",
+                        logger.getLoggerName(),
+                        e);
+                }
+            }
+        }
+        return false;
+    }
+
+    // The writer begins another transaction on every commit. Use a separate connection for VACUUM so a failure
+    // cannot change the transaction mode of later batches or split a pack across two commits.
+    private void reclaimSpace() throws SQLException {
+        SQLiteConfig config = new SQLiteConfig();
+        config.resetOpenMode(SQLiteOpenMode.CREATE);
+        config.setBusyTimeout(0);
+        String url = dbConnection.getMetaData()
+            .getURL();
+        try (Connection maintenance = config.createConnection(url)) {
+            CompactEvents.readers(maintenance);
+            ProgressHandler.setHandler(maintenance, 10_000, new ProgressHandler() {
+
+                @Override
+                protected int progress() {
+                    return logger.shouldPauseReclaim() ? 1 : 0;
+                }
+            });
+            try {
+                long bytes = DatabaseSpace.reclaim(maintenance);
+                if (bytes > 0) LOG.info("Reclaimed {} bytes in {}.db.", bytes, logger.getLoggerName());
+            } finally {
+                ProgressHandler.clearHandler(maintenance);
+            }
         }
     }
 
