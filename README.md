@@ -9,6 +9,7 @@ This fork tracks its own release numbers. It started from GTNH Tempora 1.0.3 and
 - Forge item-use handlers ignore fake players, including OpenComputers inventory permission checks. Explicit calls to `TemporaApi.logItemUse` still work.
 - The optional TPS logger counts ticks per elapsed second so freezes affect the reported rate. The optional block-change logger skips Java reflection frames when grouping stack traces.
 - During `/save-off`, SQLite writers keep recording events in their write-ahead logs (WAL). See the backup notes below.
+- The six compact loggers now [reclaim unused disk space](#reclaiming-space-after-an-upgrade) after packing and pruning. Reclamation waits while world saving is paused.
 
 ## Collection defaults
 
@@ -70,7 +71,13 @@ SQLite clients with `sqlar_uncompress`, `ieee754_from_blob`, `unhex` and JSON su
 python tools/query_logs.py World/tempora/databases/InventoryLogger.db --export InventoryLogger.db
 ```
 
-Export rebuilds ordinary rows and indexes and checks database integrity. Keep `Players.db` alongside exported event files. Allow space for the expanded copy. Back up the world before upgrading. On first opening an existing logger, the mod makes its original table the write table and packs the backlog in batches. SQLite reuses freed pages for subsequent writes. To shrink an already large file on disk, run `VACUUM` after packing, with the server stopped and using a connection with the reader functions.
+Export rebuilds ordinary rows and indexes and checks database integrity. Keep `Players.db` alongside exported event files. Allow space for the expanded copy.
+
+### Reclaiming space after an upgrade
+
+Stop the server and keep a full backup before upgrading. The six compact loggers pack existing rows in the background. Their normal retention settings still apply. When packing and pruning have caught up and the write queue is empty, the worker checks for unused space. It runs SQLite `VACUUM` when at least 16 MiB and 25% of the database are free. Smaller gaps are reused for new records.
+
+Only one database rebuilds at a time. Allow [up to twice the size of that database](https://www.sqlite.org/lang_vacuum.html) in free disk space. A busy reader, insufficient space or a pause in world saving can defer work until the next maintenance pass (normally ten minutes). Look for `Reclaimed ... bytes` in the server log. Avoid copying live database files during migration. A pause in world saving does not guarantee a consistent SQLite snapshot. Existing backup archives stay unchanged.
 
 ## Build and regression tests
 

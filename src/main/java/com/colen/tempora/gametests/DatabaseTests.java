@@ -4,6 +4,7 @@ import static com.colen.tempora.gametests.PositionalLoggerTests.assertCount;
 import static com.colen.tempora.gametests.TestSupport.eventsNear;
 
 import java.io.File;
+import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -66,9 +67,8 @@ public class DatabaseTests {
 
     // Migration
 
-    @GameTest
-    public static void compactEventsSurviveRestartAndKeepIDs(GameTestHelper helper) throws Exception {
-        MigrationTestLogger logger = new MigrationTestLogger() {
+    private static MigrationTestLogger compactLogger(String name) {
+        return new MigrationTestLogger() {
 
             @Override
             protected boolean compactEvents() {
@@ -77,9 +77,14 @@ public class DatabaseTests {
 
             @Override
             public @NotNull String getLoggerName() {
-                return "TemporaTestCompactLogger";
+                return name;
             }
         };
+    }
+
+    @GameTest
+    public static void compactEventsSurviveRestartAndKeepIDs(GameTestHelper helper) throws Exception {
+        MigrationTestLogger logger = compactLogger("TemporaTestCompactLogger");
         String table = logger.getLoggerName();
         deleteDatabaseFiles(table);
         helper.afterTest(() -> deleteDatabaseFiles(table));
@@ -136,6 +141,71 @@ public class DatabaseTests {
             if (!rs.next()) throw new SQLException("No auto-checkpoint threshold");
             return rs.getInt(1);
         }
+    }
+
+    @GameTest
+    public static void compactLoggerReclaimsSpaceAfterPacking(GameTestHelper helper) throws Exception {
+        String table = "TemporaTestReclaim" + UUID.randomUUID()
+            .toString()
+            .replace("-", "");
+        helper.afterTest(() -> deleteDatabaseFiles(table));
+        LoggerDatabase database = compactLogger(table).getDatabaseManager();
+        database.genericConfig(throwawayConfig(helper));
+        // Run the worker's maintenance pass on this unregistered logger only.
+        Method prune = LoggerDatabase.class.getDeclaredMethod("pruneOldData");
+        prune.setAccessible(true);
+        MigrationTestEvent event = new MigrationTestEvent();
+        event.timestamp = System.currentTimeMillis();
+        event.note = "kept";
+        database.initialiseDatabase();
+        try {
+            database.insertBatch(Collections.nCopies(513, event));
+            Connection conn = database.getDBConn();
+            try (Statement st = conn.createStatement()) {
+                // Mimic free pages left by packing a backlog without generating millions of events.
+                st.execute("CREATE TABLE padding (data BLOB)");
+                st.execute("INSERT INTO padding VALUES (zeroblob(1024 * 1024))");
+                conn.commit();
+                st.execute("DELETE FROM padding");
+                conn.commit();
+                prune.invoke(database);
+                helper.assertEquals(1, count(st, "pragma_freelist_count", "freelist_count > 0"), "small gap kept");
+
+                st.execute("INSERT INTO padding VALUES (zeroblob(17 * 1024 * 1024))");
+                conn.commit();
+                st.execute("DROP TABLE padding");
+                conn.commit();
+                try (Connection read = database.getReadOnlyConnection(); Statement snapshot = read.createStatement()) {
+                    read.setAutoCommit(false);
+                    helper.assertEquals(1, count(snapshot, "TemporaBlocksV1", "1=1"), "reader holds a snapshot");
+                    prune.invoke(database);
+                    helper.assertEquals(
+                        1,
+                        count(st, "pragma_freelist_count", "freelist_count > 0"),
+                        "reader defers rebuild");
+                    read.rollback();
+                }
+                prune.invoke(database);
+                helper.assertEquals(1, count(st, "pragma_freelist_count", "freelist_count = 0"), "large gap reclaimed");
+                helper.assertEquals(1, count(st, "TemporaBlocksV1", "1=1"), "packed events kept");
+                helper.assertEquals(1, count(st, "TemporaRecent", "eventID=513"), "unpacked event kept");
+            }
+            database.insertBatch(Collections.singletonList(event));
+        } finally {
+            database.shutdownDatabase();
+        }
+        long bytes = DatabaseUtils.databaseDir()
+            .resolve(table + ".db")
+            .toFile()
+            .length();
+        helper.assertTrue(bytes > 0 && bytes < 1024 * 1024, "database file size after reclaim: " + bytes);
+        database.initialiseDatabase();
+        try (Connection read = database.getReadOnlyConnection(); Statement st = read.createStatement()) {
+            helper.assertEquals(514, count(st, table, "note='kept' AND eventID BETWEEN 1 AND 514"), "events on reopen");
+        } finally {
+            database.shutdownDatabase();
+        }
+        helper.succeed();
     }
 
     // A db written by an older version of a logger opens without losing anything. Renamed columns keep their data, new

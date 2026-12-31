@@ -730,4 +730,10 @@ public abstract class GenericLogger<EventInfo extends GenericEventInfo> {
         // Null until the logger starts
         return concurrentEventQueue == null ? 0 : concurrentEventQueue.size();
     }
+
+    // Let a few events queue during a rebuild, but leave ample headroom before producers would have to wait.
+    final boolean shouldPauseReclaim() {
+        return shuttingDownDatabaseThread || isWorldSavingOff()
+            || getQueueSize() > maxEventsInQueueBeforeServerFreeze / 4;
+    }
 }
